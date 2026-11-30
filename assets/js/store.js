@@ -1529,6 +1529,28 @@ KB.stavZpravy = async (id, stav) => {
     await updateDoc(poznDoc(id), { stav: (stav === 0 || stav === 1) ? stav : deleteField() });
 };
 
+/* Reakce smajlíkem a připnutí zprávy (Michal 30. 11. 2026). Obojí leží přímo
+   ve zprávě, takže to vidí přesně ti, kdo vidí zprávu, a mění se to živě:
+     reakce   { uid: "👍" } – každý nejvýš jednu, mění jen svůj klíč
+     pripnuto čas připnutí v ms (0 = odepnuto), pripnul = kdo to udělal
+   Nabídka smajlíků je pevná – pravidla hlídají jen délku, kreslí se přes esc. */
+KB.REAKCE = ["👍", "❤️", "😂", "😮", "😢", "🙏", "✅", "👀"];
+
+/** Moje reakce na zprávu; prázdný `smajlik` ji odebere. */
+KB.reagujNaZpravu = async (id, smajlik) => {
+    if (authReady) await authReady;
+    requireDb();
+    const s = KB.REAKCE.indexOf(smajlik) !== -1 ? smajlik : "";
+    await updateDoc(poznDoc(id), { ["reakce." + KB.currentUid()]: s || deleteField() });
+};
+
+/** Připne (nebo odepne) zprávu – smí každý účastník konverzace. */
+KB.pripniZpravu = async (id, pripnout) => {
+    if (authReady) await authReady;
+    requireDb();
+    await updateDoc(poznDoc(id), { pripnuto: pripnout ? Date.now() : 0, pripnul: KB.currentUid() });
+};
+
 /** Oprava textu – jen autor. */
 KB.upravZpravu = async (id, text) => {
     if (authReady) await authReady;

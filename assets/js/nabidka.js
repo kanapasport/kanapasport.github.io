@@ -74,7 +74,9 @@
         kalendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
         zprava: '<path d="M4 5h16v11H8l-4 4z"/>',
         odpovedet: '<path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 00-4-4H4"/>',
-        preposlat: '<path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 014-4h12"/>'
+        preposlat: '<path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 014-4h12"/>',
+        pripnout: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+        smajlik: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 007 0"/><path d="M9 9.5h.01M15 9.5h.01"/>'
     };
     N.ikona = (nazev) => IKONY[nazev]
         ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +

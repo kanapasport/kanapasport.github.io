@@ -1241,7 +1241,9 @@ service cloud.firestore {
     //                                             precteno { uid: ms } }
     //   osobni/poznamky/zaznamy/{id}              zpráva { listId, text, uid =
     //                                             autor, sdileni = účastníci,
-    //                                             createdMs… }
+    //                                             createdMs…, reakce { uid:
+    //                                             smajlík }, pripnuto (ms),
+    //                                             pripnul (uid) }
     //   osobni/poznamky/zaznamy/{id}/obrazky/{n}  screenshoty (base64)
     //
     // Od 21. 10. 2026 jsou poznámky chat: list = konverzace, poznámka =
@@ -1385,6 +1387,11 @@ service cloud.firestore {
                        && request.resource.data.get('text', '') is string
                        && request.resource.data.get('text', '').size() <= 4000
                        && !('komentare' in request.resource.data)
+                       // reakce a připnutí vznikají až potom, každá svou cestou (f, g níž) –
+                       // nová zpráva si je nepřinese (cizí smajlíky by šly podvrhnout)
+                       && !('reakce' in request.resource.data)
+                       && !('pripnuto' in request.resource.data)
+                       && !('pripnul' in request.resource.data)
                        && request.resource.data.get('stav', 0) in [0, 1];
 
       allow update: if clen()
@@ -1422,6 +1429,27 @@ service cloud.firestore {
           && request.resource.data.sdileni is list
           && request.resource.data.sdileni.toSet()
                .difference(resource.data.get('sdileni', []).toSet()).size() == 0)
+        // f) reakce smajlíkem (30. 11. 2026): `reakce` = mapa uid → smajlík.
+        //    Kdo zprávu čte (autor nebo čtenář), mění JEN svůj klíč – přidá,
+        //    vymění nebo smaže svou reakci; cizí nepřepíše ani nepodvrhne.
+        //    Hodnota je krátký řetězec (smajlík i se spojovacími znaky).
+        || ((resource.data.uid == request.auth.uid
+              || request.auth.uid in resource.data.get('sdileni', []))
+          && zmenenaPole(request.resource.data, resource.data).hasOnly(['reakce'])
+          && request.resource.data.get('reakce', {}) is map
+          && request.resource.data.get('reakce', {}).diff(resource.data.get('reakce', {}))
+               .affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.get('reakce', {}).get(request.auth.uid, '') is string
+          && request.resource.data.get('reakce', {}).get(request.auth.uid, '').size() <= 16)
+        // g) připnutí zprávy (30. 11. 2026): smí každý účastník konverzace.
+        //    `pripnuto` = čas připnutí v ms (0 = odepnuto, ne z budoucnosti),
+        //    `pripnul` = kdo to udělal – jen sám za sebe.
+        || (jsemUcastnik(resource.data.listId)
+          && zmenenaPole(request.resource.data, resource.data).hasOnly(['pripnuto', 'pripnul'])
+          && request.resource.data.get('pripnuto', 0) is number
+          && request.resource.data.get('pripnuto', 0) >= 0
+          && casOk(request.resource.data.get('pripnuto', 0))
+          && request.resource.data.get('pripnul', '') == request.auth.uid)
                        );
 
       // smazat smí autor a zakladatel konverzace (úklid celé konverzace);

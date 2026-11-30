@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Chat – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=367">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=367">
+    <link rel="stylesheet" href="assets/css/app.css?v=368">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=368">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -254,6 +254,53 @@
         .kz__zbyva { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
             background: rgba(16, 20, 26, .55); color: #fff; font-size: var(--fs-5); font-weight: 900; }
 
+        /* REAKCE SMAJLÍKEM (30. 11. 2026): čipy pod textem bubliny – smajlík a počet,
+           jména v bublině nápovědy; moje reakce je zvýrazněná a klik ji přepíná */
+        .kreakce { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+        .kreak { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 7px;
+            border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface);
+            color: var(--text-soft); font: inherit; font-size: var(--fs-2); line-height: 1; cursor: pointer; }
+        .kreak b { font-size: var(--fs-1); font-weight: 800; }
+        .kreak:hover { border-color: var(--accent); }
+        .kreak--moje { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+        .kz--moje .kreak--moje { background: var(--surface); }
+        @media (hover: none) { .kreak { min-height: 30px; padding: 0 9px; } }
+        /* paleta smajlíků – plovoucí u ikonky nebo u bubliny */
+        .kpaleta { position: fixed; z-index: 170; display: flex; flex-wrap: wrap; gap: 2px;
+            max-width: calc(100vw - 16px); padding: 4px; border: 1px solid var(--line);
+            border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 6px 22px rgba(0, 0, 0, .18); }
+        .kpaleta button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none;
+            font-size: 20px; line-height: 1; cursor: pointer; }
+        .kpaleta button:hover, .kpaleta button:focus-visible { background: var(--bg); outline: none; }
+        .kpaleta button[aria-checked="true"] { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent); }
+
+        /* PŘIPNUTÉ ZPRÁVY (30. 11. 2026): pruh pod hlavičkou konverzace – poslední
+           připnutá, další se rozbalí; klik skočí na zprávu. Značka i na bublině. */
+        .kpin { flex: none; max-height: 190px; overflow-y: auto; border-bottom: 1px solid var(--line);
+            background: var(--surface); }
+        .kpin[hidden] { display: none; }
+        .kpin__radek { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 8px; }
+        .kpin__zprava { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; min-height: 32px;
+            padding: 3px 6px; border: 0; border-radius: var(--r-sm); background: none; color: inherit;
+            font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
+        .kpin__zprava:hover { background: var(--bg-soft); }
+        .kpin__zprava svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
+        .kpin__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .kpin__text b { color: var(--accent); font-weight: 800; }
+        .kpin__vic { flex: none; padding: 2px 9px; border: 1px solid var(--line); border-radius: var(--r-pill);
+            background: var(--surface); color: var(--text-soft); font: inherit; font-size: var(--fs-1);
+            font-weight: 700; white-space: nowrap; cursor: pointer; }
+        .kpin__vic:hover { border-color: var(--accent); color: var(--accent); }
+        .kpin__odepni { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r);
+            background: none; color: var(--muted); font-size: var(--fs-4); line-height: 1; cursor: pointer; }
+        .kpin__odepni:hover { background: var(--bg); color: var(--text); }
+        /* značka připnuté zprávy v rohu bubliny (u mých vlevo, u ostatních vpravo) */
+        .kz__pin { position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; display: inline-flex;
+            align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%;
+            background: var(--surface); color: var(--accent); }
+        .kz--moje .kz__pin { right: auto; left: -8px; }
+        .kz__pin svg { width: 12px; height: 12px; }
+
         /* telefon: konverzace přes celou obrazovku, zpátky šipkou */
         @media (max-width: 760px) {
             .kchat { display: block; height: auto; min-height: 0; }
@@ -369,6 +416,7 @@
                 <button type="button" class="btn btn--sm btn--ghost" id="btnPridatLidi">+ Přidat lidi</button>
                 <span id="chatVic"></span>
             </div>
+            <div class="kpin" id="chatPripnute" aria-label="Připnuté zprávy" hidden></div>
             <div class="kchat__zpravy" id="chatZpravy" role="log" aria-label="Zprávy"></div>
             <form class="kchat__psani" id="chatPsani" autocomplete="off">
                 <div class="kodp" id="psaniOdpoved" hidden>
@@ -461,12 +509,12 @@
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=367"></script>
-<script src="assets/js/doc.js?v=367"></script>
-<script src="assets/js/ui.js?v=367"></script>
-<script src="assets/js/nabidka.js?v=367"></script>
-<script src="assets/js/vykazy.js?v=367"></script>
-<script type="module" src="assets/js/store.js?v=367"></script>
+<script src="assets/js/taxonomy.js?v=368"></script>
+<script src="assets/js/doc.js?v=368"></script>
+<script src="assets/js/ui.js?v=368"></script>
+<script src="assets/js/nabidka.js?v=368"></script>
+<script src="assets/js/vykazy.js?v=368"></script>
+<script type="module" src="assets/js/store.js?v=368"></script>
 
 <script>
 (function () {
@@ -789,6 +837,7 @@
         const tl = (akce, popis, ikona) => '<button type="button" class="kz__akce" data-akce="' + akce + '"' +
             ' title="' + popis + '" aria-label="' + popis + '">' + window.KBNabidka.ikona(ikona) + "</button>";
         return '<span class="kz__rychle">' +
+            (odpoved ? "" : tl("reagovat", "Reagovat smajlíkem", "smajlik")) +
             tl("kopirovat", sObrazky ? "Kopírovat i s obrázky" : "Kopírovat text", "kopirovat") +
             (odpoved ? "" :
                 (k && !k.jenCteni ? tl("odpovedet", "Odpovědět", "odpovedet") : "") +
@@ -796,6 +845,45 @@
             (sNabidkou ? window.KBNabidka.tlacitko("Akce se zprávou") : "") +
             "</span>";
     }
+
+    /* ---- reakce smajlíkem a připnutí (30. 11. 2026) ----
+       Obojí je ve zprávě: `reakce { uid: smajlík }` (každý jednu) a `pripnuto`
+       (čas v ms, 0 = ne) + `pripnul` (uid). Hodnoty píšou lidé → vždy přes esc. */
+    const mojeReakce = (z) => (z && z.reakce && typeof z.reakce === "object") ? String(z.reakce[me()] || "") : "";
+    const jePripnuta = (z) => !!z && Number(z.pripnuto) > 0;
+
+    /** Čipy reakcí pod textem: smajlík + počet, jména v nápovědě; pořadí jako v paletě. */
+    function reakceHtml(z) {
+        const r = z.reakce && typeof z.reakce === "object" ? z.reakce : null;
+        if (!r) return "";
+        const skupiny = new Map();
+        Object.keys(r).forEach(uid => {
+            const s = typeof r[uid] === "string" ? r[uid].slice(0, 16) : "";
+            if (!s) return;
+            if (!skupiny.has(s)) skupiny.set(s, []);
+            skupiny.get(s).push(uid);
+        });
+        if (!skupiny.size) return "";
+        const poradi = window.KB.REAKCE || [];
+        const misto = (s) => { const i = poradi.indexOf(s); return i === -1 ? 99 : i; };
+        const ja = me();
+        return '<div class="kreakce">' + Array.from(skupiny.keys()).sort((a, b) => misto(a) - misto(b)).map(s => {
+            const kdo = skupiny.get(s);
+            const moje = kdo.indexOf(ja) !== -1;
+            const jmena = kdo.map(u => jmenoKratke(u)).join(", ");
+            return '<button type="button" class="kreak' + (moje ? " kreak--moje" : "") + '" data-reakce="' + esc(s) + '"' +
+                ' aria-pressed="' + (moje ? "true" : "false") + '" title="' +
+                esc(jmena + (moje ? " – klikni a svou reakci odebereš" : " – klikni a přidáš se")) + '"' +
+                ' aria-label="' + esc(s + " " + kdo.length + "× – " + jmena) + '">' +
+                "<span>" + esc(s) + "</span><b>" + esc(kdo.length) + "</b></button>";
+        }).join("") + "</div>";
+    }
+
+    /** Značka v rohu připnuté bubliny (kdo ji připnul, je v nápovědě). */
+    const pinZnackaHtml = (z) => jePripnuta(z)
+        ? '<span class="kz__pin" title="' + esc("Připnutá zpráva" + (z.pripnul ? " – připnul(a) " + jmeno(String(z.pripnul)) : "")) +
+            '" role="img" aria-label="Připnutá zpráva">' + window.KBNabidka.ikona("pripnout") + "</span>"
+        : "";
 
     /* Bublina. Ve skupině (zprávy jednoho autora po sobě, viz zpravyHtml) má
        avatar a jméno jen první (`p.navazuje` = není první) a čas jen poslední
@@ -818,6 +906,7 @@
                          : 'data-zprava="' + esc(z.id) + '"') + ">" +
             (moje ? "" : (navazuje ? '<span class="kz__misto"></span>' : avatar(p.autor, p.jmeno))) +
             '<div class="kz__bublina"' + (posledni ? "" : ' title="' + esc(celyCas(p.cas)) + '"') + ">" +
+                (odpoved ? "" : pinZnackaHtml(z)) +
                 '<div class="kz__hlava">' +
                     (!moje && !navazuje ? '<div class="kz__autor">' + esc(jmeno(p.autor, p.jmeno)) + "</div>" : "") +
                     rychleAkceHtml(odpoved, k, !posledni, !odpoved && !!pocetObrazku(z)) +
@@ -832,6 +921,7 @@
                     /* dlaždice: ve zprávě má být do složky nebo do Iris vidět
                        na první pohled, ne podtržené místo ve větě */
                     window.KBUI.textSOdkazy(text, odpoved ? null : z.odkazy, { dlazdice: true }) + "</div>" : "") +
+                (odpoved ? "" : reakceHtml(z)) +
                 (posledni
                     ? '<div class="kz__pata">' + upraveno +
                         '<span title="' + esc(celyCas(p.cas)) + '">' + esc(hodina(p.cas)) + "</span>" +
@@ -958,6 +1048,7 @@
         $("chatKdo").textContent = kdo;
         $("chatKdo").title = kdo;
         $("btnPridatLidi").hidden = k.jenCteni;
+        vykresliPripnute(k);
         if (!$("chatVic").firstChild) $("chatVic").innerHTML = window.KBNabidka.tlacitko("Další akce s konverzací");
         $("chatPsani").hidden = k.jenCteni;
         $("chatJenCteni").hidden = !k.jenCteni;
@@ -1097,6 +1188,7 @@
         if (!k) return;
         if (otevrena !== id) {
             ulozKoncept();
+            zavriPaletu();
             otevrena = id;
             // čára „Nové zprávy" – jen když při otevření něco nepřečteného je
             hranice = { id: id, od: k.nove ? (Number(window.KB.poznPrecteno[id]) || 0) : Infinity };
@@ -1122,6 +1214,7 @@
 
     function zavri() {
         ulozKoncept();
+        zavriPaletu();
         otevrena = ""; zvyraznena = ""; posledniHtml = "";
         hranice = { id: "", od: Infinity };
         prepniPohled();
@@ -1452,6 +1545,96 @@
         toast("Zpráva smazána.");
     }
 
+    /* ---- reakce smajlíkem a připnutí (30. 11. 2026) ---- */
+
+    /** Zápis, který pravidla databáze zatím neznají (web je nasazený dřív než
+        pravidla), řekne věc lidsky; jinak obecná hláška. */
+    function chybaNoveFunkce(err, hlaska) {
+        console.error(err);
+        toast(err && err.code === "permission-denied"
+            ? "Zatím to nejde uložit – nová funkce čeká na zapnutí v databázi. Zkus to později."
+            : hlaska, "error");
+    }
+
+    /** Přepne moji reakci: stejný smajlík ji odebere, jiný ji vymění. */
+    async function reaguj(id, smajlik) {
+        const z = najdiZpravu(id);
+        if (!z || z.typ === "udalost") return;
+        try { await window.KB.reagujNaZpravu(id, mojeReakce(z) === smajlik ? "" : smajlik); }
+        catch (err) { chybaNoveFunkce(err, "Reakce se neuložila – zkus to znovu."); }
+    }
+
+    let paleta = null;               // otevřená paleta smajlíků: { el, id zprávy }
+    function zavriPaletu() {
+        if (!paleta) return;
+        paleta.el.remove();
+        paleta = null;
+    }
+
+    /** Paleta smajlíků u `kotva` (ikonka nebo bublina) – nad ní, když je místo. */
+    function otevriPaletu(kotva, z) {
+        const znovu = paleta && paleta.id === z.id;
+        zavriPaletu();
+        if (znovu || !kotva) return;             // druhý klik na ikonku paletu zavře
+        const moje = mojeReakce(z);
+        const el = document.createElement("div");
+        el.className = "kpaleta";
+        el.setAttribute("role", "menu");
+        el.setAttribute("aria-label", "Reakce na zprávu");
+        el.innerHTML = (window.KB.REAKCE || []).map(s =>
+            '<button type="button" role="menuitemradio" data-paleta="' + esc(s) + '" aria-checked="' +
+                (s === moje ? "true" : "false") + '" title="' + (s === moje ? "Odebrat mou reakci" : "Reagovat") + '">' +
+                esc(s) + "</button>").join("");
+        document.body.appendChild(el);
+        const r = kotva.getBoundingClientRect();
+        const x = Math.min(window.innerWidth - el.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - el.offsetWidth / 2));
+        const nad = r.top - el.offsetHeight - 6;
+        el.style.left = Math.round(x) + "px";
+        el.style.top = Math.round(nad >= 8 ? nad : Math.min(window.innerHeight - el.offsetHeight - 8, r.bottom + 6)) + "px";
+        paleta = { el: el, id: z.id };
+        // klávesnice: fokus na první smajlík (na dotyku by vyjela klávesnice telefonu jen u polí, tady nevadí)
+        if (!dotyk()) try { (el.querySelector('[aria-checked="true"]') || el.firstChild).focus({ preventScroll: true }); } catch (e) { /* nic */ }
+    }
+
+    async function pripni(z, pripnout) {
+        try {
+            await window.KB.pripniZpravu(z.id, pripnout);
+            toast(pripnout ? "Zpráva připnuta – je nahoře v konverzaci." : "Zpráva odepnuta.", undefined,
+                { zpet: () => window.KB.pripniZpravu(z.id, !pripnout) });
+        } catch (err) { chybaNoveFunkce(err, pripnout ? "Připnutí se nepovedlo." : "Odepnutí se nepovedlo."); }
+    }
+
+    /* Pruh připnutých zpráv pod hlavičkou konverzace: naposledy připnutá, ostatní
+       po rozbalení. Klik skočí na zprávu (všechny zprávy konverzace jsou vykreslené). */
+    let pinRozbaleno = "";           // id konverzace s rozbaleným seznamem připnutých
+    let posledniPinHtml = "";
+    function vykresliPripnute(k) {
+        const box = $("chatPripnute");
+        const pripnute = k.zpravy.filter(z => z.typ !== "udalost" && jePripnuta(z))
+            .sort((a, b) => Number(b.pripnuto) - Number(a.pripnuto));
+        const rozbaleno = pinRozbaleno === k.id && pripnute.length > 1;
+        const html = (rozbaleno ? pripnute : pripnute.slice(0, 1)).map((z, i) =>
+            '<div class="kpin__radek">' +
+                '<button type="button" class="kpin__zprava" data-pin-ukaz="' + esc(z.id) + '" title="' +
+                    esc("Ukázat zprávu" + (z.pripnul ? " · připnul(a) " + jmeno(String(z.pripnul)) : "") +
+                        " · " + casPreposlani(Number(z.pripnuto))) + '">' +
+                    window.KBNabidka.ikona("pripnout") +
+                    '<span class="kpin__text"><b>' + esc(jmenoKratke(z.uid, z.jmeno)) + ":</b> " +
+                        esc(uryvek(z.text, 140) || "📷 obrázek") + "</span></button>" +
+                (i === 0 && pripnute.length > 1
+                    ? '<button type="button" class="kpin__vic" data-pin-vic aria-expanded="' + (rozbaleno ? "true" : "false") + '">' +
+                        (rozbaleno ? "Sbalit" : "+" + esc(pripnute.length - 1) +
+                            (pripnute.length - 1 < 5 ? " další" : " dalších")) + "</button>"
+                    : "") +
+                (k.jenCteni ? "" : '<button type="button" class="kpin__odepni" data-pin-odepni="' + esc(z.id) +
+                    '" title="Odepnout" aria-label="Odepnout zprávu">×</button>') +
+            "</div>").join("");
+        if (html === posledniPinHtml && box.hidden === !pripnute.length) return;
+        posledniPinHtml = html;
+        box.innerHTML = html;
+        box.hidden = !pripnute.length;
+    }
+
     function nabidkaZpravy(id, prvek) {
         const z = najdiZpravu(id);
         if (!z || z.typ === "udalost") return null;
@@ -1473,6 +1656,11 @@
                 obrazku && { text: obrazku === 1 ? "Kopírovat i s obrázkem" : "Kopírovat i s obrázky",
                     ikona: "kopirovat", fn: () => kopirujZpravu(z) },
                 ucastnik && k.id === otevrena && { text: "Odpovědět", ikona: "odpovedet", fn: () => odpovez(z) },
+                // paleta se otevře u bubliny – až po zavření nabídky, jinak by ji první klik hned zavřel
+                k && k.id === otevrena && { text: "Reagovat smajlíkem…", ikona: "smajlik",
+                    fn: () => setTimeout(() => otevriPaletu(prvek && prvek.querySelector(".kz__bublina") || prvek, z), 0) },
+                ucastnik && { text: jePripnuta(z) ? "Odepnout zprávu" : "Připnout zprávu", ikona: "pripnout",
+                    fn: () => pripni(z, !jePripnuta(z)) },
                 { text: "Přeposlat…", ikona: "preposlat", fn: () => otevriPrep(z) },
                 obrazku && { text: "Zvětšit obrázek", ikona: "lupa", fn: () => lupa(z.id, 0) },
                 smiStitek && stav !== 0 && { text: "Štítek: řeší se", ikona: "vlajka", fn: () => nastavStav(z, 0) },
@@ -1501,6 +1689,7 @@
         if (druh === "kopirovat") kopirujZpravu(z);
         else if (druh === "odpovedet") odpovez(z);
         else if (druh === "preposlat") otevriPrep(z);
+        else if (druh === "reagovat") otevriPaletu(tlacitko, z);
     }
 
     function nabidkaOdpovedi(prvek) {
@@ -1848,8 +2037,40 @@
             const t = e.target;
             if (!t || !t.closest) return;
             if (t.closest("[data-nova-konv]")) { otevriOkno("nova"); return; }
+            /* paleta smajlíků: klik na smajlík reaguje, klik jinam ji zavře
+               (ikonka „reagovat" si ji o kus níž přepne sama) */
+            const smajlik = t.closest("[data-paleta]");
+            if (smajlik && paleta) {
+                const id = paleta.id;
+                zavriPaletu();
+                reaguj(id, smajlik.getAttribute("data-paleta"));
+                return;
+            }
+            if (paleta && !t.closest('[data-akce="reagovat"]')) zavriPaletu();
             const foto = t.closest("[data-foto]");
             if (foto) { lupa(foto.getAttribute("data-foto"), Number(foto.getAttribute("data-foto-i")) || 0); return; }
+            // čip reakce pod bublinou: přidat se / odebrat svou
+            const cip = t.closest("[data-reakce]");
+            if (cip && $("chatZpravy").contains(cip)) {
+                const b = cip.closest("[data-zprava]");
+                if (b) reaguj(b.getAttribute("data-zprava"), cip.getAttribute("data-reakce"));
+                return;
+            }
+            // pruh připnutých: skok na zprávu, rozbalení, odepnutí
+            const pinUkaz = t.closest("[data-pin-ukaz]");
+            if (pinUkaz) { ukazPuvodni(pinUkaz.getAttribute("data-pin-ukaz")); return; }
+            if (t.closest("[data-pin-vic]")) {
+                pinRozbaleno = pinRozbaleno === otevrena ? "" : otevrena;
+                const k = najdiKonv(otevrena);
+                if (k) vykresliPripnute(k);
+                return;
+            }
+            const pinOdepni = t.closest("[data-pin-odepni]");
+            if (pinOdepni) {
+                const z = najdiZpravu(pinOdepni.getAttribute("data-pin-odepni"));
+                if (z) pripni(z, false);
+                return;
+            }
             // ikonky v patičce bubliny a citace odpovědi
             const akce = t.closest("[data-akce]");
             if (akce && $("chatZpravy").contains(akce)) { akceZpravy(akce); return; }
@@ -1883,6 +2104,7 @@
                 zavriOkno();
             }
             if (e.key === "Escape" && !$("oknoPrep").hidden && !document.querySelector(".kbdlg")) zavriPrep();
+            if (e.key === "Escape" && paleta) zavriPaletu();
         });
         window.addEventListener("popstate", () => {
             const id = new URLSearchParams(location.search).get("konv") || "";
@@ -1895,6 +2117,7 @@
            uDna nemění, i kdyby mezitím obsah dorostl a okno „ujelo". */
         $("chatZpravy").addEventListener("scroll", () => {
             const box = $("chatZpravy");
+            zavriPaletu();          // paleta stojí na místě, zpráva pod ní by ujela
             if (box.scrollTop < posledniScroll) uDna = jeUDna(box);
             else if (jeUDna(box)) uDna = true;
             posledniScroll = box.scrollTop;
