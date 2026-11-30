@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výkazy práce – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=368">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=368">
+    <link rel="stylesheet" href="assets/css/app.css?v=369">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=369">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -423,9 +423,10 @@
 <!-- ==================================================== ÚPRAVA POLOŽKY -->
 <!-- ============================================ ZPĚTNÝ ZÁPIS ==
      Zaměstnanec požádá o konkrétní den, manažer povolí buď jen ten den,
-     nebo všechno od něj. Povolení platí jen v den, kdy ho manažer dal –
-     do půlnoci (Michal 22. 9. 2026). Bez něj neprojde nic staršího než
-     pondělí půlnoc (viz uzávěrka). -->
+     nebo všechno od něj. Povolení platí v den, kdy ho manažer dal, a celý
+     následující pracovní den – do jeho půlnoci (Michal 30. 11. 2026; dřív
+     jen ten den). Bez něj neprojde nic staršího než pondělí půlnoc (viz
+     uzávěrka). -->
 <!-- ======================================== TÝDEN JE UZAVŘENÝ ==
      Zaměstnanci se místo tiché hlášky ukáže okno s vysvětlením a rovnou
      s tlačítkem, kterým o zpětný zápis požádá manažery (Quick TO-DO). -->
@@ -487,8 +488,8 @@
             <p class="small muted" style="margin:0;line-height:1.6">
                 Vyber den v uzavřeném týdnu, na který potřebuješ zapsat výkaz.
                 Žádost dostanou manažeři do Quick TO-DO. Jakmile ji povolí, přijde
-                ti vzkaz – <b>povolení platí jen ten den do půlnoci</b>, tak si výkaz
-                zapiš hned.
+                ti vzkaz – <b>povolení platí ten den a celý následující pracovní den
+                do půlnoci</b>, tak si výkaz zapiš včas.
             </p>
             <div class="row row--wrap" style="gap:10px;align-items:flex-end">
                 <div style="flex:0 0 170px"><label class="label" for="zdDatum">Den</label>
@@ -514,8 +515,9 @@
         </div>
         <div class="col" style="padding:16px 18px;gap:16px;overflow-y:auto">
             <p class="small muted" style="margin:0;line-height:1.6">
-                Povolení platí <b>jen dnes do půlnoci</b> – pak se uzavřené týdny
-                zase zavřou. Člověk o povolení dostane vzkaz do Quick TO-DO.
+                Povolení platí <b>dnes a celý následující pracovní den do půlnoci</b>
+                (dané v pátek tedy do pondělí) – pak se uzavřené týdny zase zavřou.
+                Člověk o povolení dostane vzkaz do Quick TO-DO.
             </p>
             <!-- uzavřený měsíc zpětný zápis neodemkne – ať to manažer ví předem -->
             <p id="zpUzaverka" class="small" style="margin:0;line-height:1.6;color:var(--warn)" hidden></p>
@@ -639,11 +641,11 @@
 </div>
 
 
-<script src="assets/js/taxonomy.js?v=368"></script>
-<script src="assets/js/ui.js?v=368"></script>
-<script src="assets/js/nabidka.js?v=368"></script>
-<script src="assets/js/vykazy.js?v=368"></script>
-<script type="module" src="assets/js/store.js?v=368"></script>
+<script src="assets/js/taxonomy.js?v=369"></script>
+<script src="assets/js/ui.js?v=369"></script>
+<script src="assets/js/nabidka.js?v=369"></script>
+<script src="assets/js/vykazy.js?v=369"></script>
+<script type="module" src="assets/js/store.js?v=369"></script>
 
 <script>
 (function () {
@@ -2524,10 +2526,13 @@
 
     /* ------------------------------------------------ zpětný zápis ----
        Zaměstnanec požádá o konkrétní den, manažer povolí buď JEN TEN DEN,
-       nebo VŠECHNO OD NĚJ. Povolení platí jen v den, kdy ho manažer dal –
-       do půlnoci; pak se uzavřené týdny zase zavřou (Michal 22. 9. 2026).
+       nebo VŠECHNO OD NĚJ. Povolení platí v den, kdy ho manažer dal, a celý
+       následující pracovní den do půlnoci (Michal 30. 11. 2026: povolí
+       v pondělí v 16:00 → platí do úterý 23:59, v pátek → do pondělí;
+       od 22. 9. 2026 platilo jen ten den); pak se uzavřené týdny zase
+       zavřou. `plati` = poslední den platnosti (zpetnePlatiDo).
        V databázi (meta/zpetne):
-         povoleni.{uid} = { plati: "2026-09-22", od: "", dny: ["2026-09-15"],
+         povoleni.{uid} = { plati: "2026-09-23", od: "", dny: ["2026-09-15"],
                             kdo: "Michal Kočiš", ms }
        Starší podoba je jen datum „do kdy" a odemyká všechny dny – taková
        povolení doběhnou, jak byla dána. */
@@ -2588,8 +2593,23 @@
         return casti.join(", ");
     }
 
+    /** Poslední den platnosti povolení daného dnes: následující PRACOVNÍ den
+        (do jeho půlnoci) – pátek → pondělí, přeskočí víkend i státní svátek
+        (Michal 30. 11. 2026, Iris). */
+    function zpetnePlatiDo() {
+        let d = V.dnesISO();
+        for (let i = 0; i < 10; i++) {
+            d = dalsiPracovniDen(d);
+            if (!(window.KBUI.svatek && window.KBUI.svatek(d))) break;
+        }
+        return d;
+    }
+
     function zpetnePlatnost(z) {
-        return z.plati === V.dnesISO() ? "platí jen dnes do půlnoci" : "platí do " + V.czDatum(z.plati);
+        const dnes = V.dnesISO();
+        if (z.plati === dnes) return "platí už jen dnes do půlnoci";
+        if (z.plati === V.posunIso(dnes, 1)) return "platí dnes a zítra do půlnoci";
+        return "platí do " + V.denVTydnu(z.plati) + " " + V.czDatum(z.plati) + " včetně";
     }
 
     /** Nevyřízené žádosti: `mne` = ty, co čekají na mě (manažer),
@@ -2668,7 +2688,9 @@
         if (datum > V.dnesISO()) return pozor("Zpětně jde jen o dny, které už byly.");
         if (podCarou(datum)) return pozor(MESIC_ZAVRENO);
         if (!poLhute(datum)) return pozor("Tenhle den ještě uzavřený není – zapiš ho rovnou přes Přidat výkaz.");
-        if (mamZpetnePovoleni(datum)) return pozor("Na tenhle den už povolení máš – zapiš ho ještě dnes.");
+        if (mamZpetnePovoleni(datum)) {
+            return pozor("Na tenhle den už povolení máš – " + zpetnePlatnost(zpetnePlatne(mojeUid())) + ".");
+        }
         if (zadostiZpetne(false).some(q => q.zadostZpetne.datum === datum)) {
             return pozor("Žádost na tenhle den už čeká na manažera.");
         }
@@ -2679,14 +2701,16 @@
     }
 
     /**
-     * Povolí člověku zpětný zápis – platí jen dnes, do půlnoci. Dnešní
-     * povolení se sčítají: dva vyřízené dny jsou dva dny, ne jen ten
-     * poslední. Vyřídí se tím i jeho čekající žádosti, které povolení
-     * pokrývá, a člověk dostane vzkaz, ať ví, že má dnes zapsat.
+     * Povolí člověku zpětný zápis – platí dnes a celý následující pracovní
+     * den, do půlnoci.
+     * Platná povolení se sčítají: dva vyřízené dny jsou dva dny, ne jen ten
+     * poslední (a včerejší, ještě platné, se tím prodlouží do zítřka).
+     * Vyřídí se tím i jeho čekající žádosti, které povolení pokrývá,
+     * a člověk dostane vzkaz, do kdy má zapsat.
      */
     async function povolZpetne(uid, datum, rezim) {
         const bylo = zpetnePlatne(uid);
-        const nove = { plati: V.dnesISO(), od: "", dny: [], kdo: window.KB_USER || "", ms: Date.now() };
+        const nove = { plati: zpetnePlatiDo(), od: "", dny: [], kdo: window.KB_USER || "", ms: Date.now() };
         if (bylo && !bylo.vse) { nove.od = bylo.od; nove.dny = bylo.dny.slice(); }
         if (rezim === "od") {
             nove.od = nove.od && nove.od < datum ? nove.od : datum;
@@ -2708,8 +2732,10 @@
         }
         // oznámení – bere se na vědomí (bez „co nejdříve", oznámení termín nemá)
         await window.KB.saveQuickTodo(window.KB.newQuickId(), {
+            /* den jménem i datem – vzkaz si člověk může přečíst až druhý den */
             text: "Zpětný zápis povolen: " + popis +
-                ". Zapiš výkaz ještě dnes – povolení platí jen do půlnoci.",
+                ". Zapiš výkaz nejpozději " + V.denVTydnu(nove.plati) + " " + V.czDatum(nove.plati) +
+                " – povolení platí do půlnoci toho dne.",
             proUids: [uid],
             druh: "info", rezim: "kazdy"
         }).catch(err => console.warn("Vzkaz o povolení neodešel:", err));
@@ -2797,7 +2823,7 @@
                     (smim ? '<div class="zp-zadost__akce"><button type="button" class="linkbtn" data-zp-zrus="' +
                         esc(r.uid) + '" style="color:var(--danger)">zrušit</button></div>' : "") +
                 "</div>").join("")
-            : '<p class="tiny muted" style="margin:0">Dnes nemá povolení nikdo.</p>';
+            : '<p class="tiny muted" style="margin:0">Povolení teď nemá nikdo.</p>';
     }
 
     /** Tlačítka v hlavičce: žádost pro zaměstnance, číslo čekajících
@@ -5592,7 +5618,7 @@
             $("zpPovol").disabled = true;
             try {
                 await povolZpetne(uid, datum, rezim);
-                window.KBUI.toast("Povoleno – platí dnes do půlnoci.");
+                window.KBUI.toast("Povoleno – " + zpetnePlatnost({ plati: zpetnePlatiDo() }) + ".");
                 $("zpDatum").value = "";
             } catch (err) { console.error(err); window.KBUI.toast("Uložení selhalo.", "error"); }
             $("zpPovol").disabled = false;
@@ -5616,7 +5642,7 @@
                     window.KBUI.toast("Žádost odmítnuta.");
                 } else {
                     await povolZpetne(q.odKoho, q.zadostZpetne.datum, akce);
-                    window.KBUI.toast("Povoleno – platí dnes do půlnoci.");
+                    window.KBUI.toast("Povoleno – " + zpetnePlatnost({ plati: zpetnePlatiDo() }) + ".");
                 }
             } catch (err) {
                 console.error(err);

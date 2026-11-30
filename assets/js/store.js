@@ -553,7 +553,8 @@ try {
            a hlavně: `meta/…` smí zapisovat jen správce, takže se tím rovnou
            řeší i to, kdo je může měnit – bez dalších pravidel v databázi. */
         /* Povolení zpětného zápisu: { uid: { plati, od, dny, kdo, ms } }.
-           Platí jen v den `plati` (do půlnoci) a odemyká buď jednotlivé
+           Platí do půlnoci dne `plati` (od 30. 11. 2026 = následující
+           pracovní den po dni povolení) a odemyká buď jednotlivé
            `dny`, nebo všechno `od` zvoleného data (Michal 22. 9. 2026).
            Starší podoba je jen datum „do kdy" – ta odemyká všechny dny.
            Leží v meta (čtou všichni členové – zaměstnanec podle toho projde

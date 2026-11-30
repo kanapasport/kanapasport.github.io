@@ -8,8 +8,8 @@
     <meta name="apple-mobile-web-app-title" content="Pasport Kaňa">
     <meta name="theme-color" content="#1d556d">
     <title>Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=368">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=368">
+    <link rel="stylesheet" href="assets/css/app.css?v=369">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=369">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -783,7 +783,8 @@
 </div>
 
 <!-- ================================================= UPRAVIT DLAŽDICE --
-     Režim Vlastní (jen manažeři): které dlaždice ukázat, jejich barva
+     Režim Vlastní manažera a od 30. 11. 2026 i nástěnka každého ostatního
+     (jen dlaždice, které smí vidět): které dlaždice ukázat, jejich barva
      a pořadí. Řádky skládá skript ze samotných karet nástěnky. Změny se
      hned ukazují za oknem; do databáze jdou až tlačítkem Uložit. -->
 <div id="dlazdiceOkno" class="hookno dlok no-print" hidden role="dialog" aria-modal="true" aria-labelledby="dlazdiceNadpis">
@@ -801,7 +802,7 @@
                 <button type="button" class="chip" data-dlok-sloupce="4" aria-pressed="false" aria-label="4 sloupce">4</button>
                 <span id="dlazdiceSloupcePozn" class="dlok__sloupce-pozn" aria-live="polite"></span>
             </div>
-            <p class="dlok__uvod">Zaškrtni dlaždice, které chceš v režimu <b>Vlastní</b> vidět, a vyber jim barvu.
+            <p class="dlok__uvod">Zaškrtni dlaždice, které chceš <span id="dlazdiceKde">v režimu <b>Vlastní</b></span> vidět, a vyber jim barvu.
                 Pořadí změníš přetažením řádku za úchyt <b>⋮⋮</b> nebo šipkami. Nastavení se uloží k tvému účtu
                 a platí na všech zařízeních.</p>
             <div id="dlazdiceSeznam" class="dlok__seznam"></div>
@@ -816,12 +817,12 @@
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=368"></script>
-<script src="assets/js/doc.js?v=368"></script>
-<script src="assets/js/ui.js?v=368"></script>
-<script src="assets/js/nabidka.js?v=368"></script>
-<script src="assets/js/vykazy.js?v=368"></script>
-<script type="module" src="assets/js/store.js?v=368"></script>
+<script src="assets/js/taxonomy.js?v=369"></script>
+<script src="assets/js/doc.js?v=369"></script>
+<script src="assets/js/ui.js?v=369"></script>
+<script src="assets/js/nabidka.js?v=369"></script>
+<script src="assets/js/vykazy.js?v=369"></script>
+<script type="module" src="assets/js/store.js?v=369"></script>
 
 <script>
 (function () {
@@ -1208,7 +1209,12 @@
        Manažer má dlaždice rozdělené: ZÁKLADNÍ je to, co vidí zaměstnanci,
        MANAŽERSKÁ jsou okna navíc (dovolené, kontrola, aktivita). Přepíná
        se nahoře v modré liště (slot vlevo, na telefonu dole v pásu).
-       Zaměstnanci žádné přepínání nevidí – mají jen základ.
+       Zaměstnanci žádné přepínání nevidí. Od 30. 11. 2026 (Michal: „ať si
+       lidé můžou upravit ty svoje dlaždice… posunout nahoru/dolů") ale mají
+       na stejném místě „Upravit dlaždice": jejich nástěnka se VŽDY řídí
+       jejich nastavením (stejné okno i uložení jako Vlastní manažera) a bez
+       něj vypadá jako Základní. Nabízí se jim jen dlaždice, které smí vidět
+       (dlazdiceSmi – manažerské mají data-need a zůstávají schované).
 
        VLASTNÍ (Michal 3. 11. 2026): manažer si sám zapne, které dlaždice
        chce vidět (základní i manažerské), a dá jim barvu a pořadí – okno
@@ -1227,9 +1233,10 @@
         catch (err) { return "zakladni"; }
     }
 
-    /** Režim, který opravdu platí – zaměstnanec má vždycky základ. */
+    /** Režim, který opravdu platí. Kdo manažerské dlaždice nemá (zaměstnanec,
+        student…), nepřepíná – má vždy svoje nastavení; nepřihlášený základ. */
     function aktivniRezim() {
-        if (!window.KBUI.can("vykaz.view")) return "zakladni";
+        if (!window.KBUI.can("vykaz.view")) return mojeUid() ? "vlastni" : "zakladni";
         const rezim = rezimNastenky();
         return REZIMY.indexOf(rezim) !== -1 ? rezim : "zakladni";
     }
@@ -1389,6 +1396,8 @@
             b.classList.toggle("chip--active", b.dataset.rezim === rezim);
             b.setAttribute("aria-pressed", b.dataset.rezim === rezim ? "true" : "false");
         });
+        // přepínač režimů je jen manažerův; „Upravit dlaždice" má ve svém režimu každý
+        document.querySelectorAll("[data-rezim]").forEach(b => { b.hidden = !manazer; });
         const upravit = document.querySelector("[data-nastenka-upravit]");
         if (upravit) upravit.hidden = rezim !== "vlastni";
         // okno úprav patří jen k Vlastnímu (odhlášení, změna role)
@@ -1399,7 +1408,7 @@
         }
         obnovSloupceOkno();
         const box = document.getElementById("rezimBox");
-        if (box) box.hidden = !manazer;
+        if (box) box.hidden = !manazer && rezim !== "vlastni";
         /* Nastavení Vlastního chodí s osobním dokumentem upozornění – jeden
            odběr vlastního dokumentu, a jen když je Vlastní opravdu zapnutý. */
         if (rezim === "vlastni") window.KB.watchUpozorneni();
@@ -1515,6 +1524,9 @@
         dlazdiceKoncept = nastaveniVlastni().map(d => Object.assign({}, d));
         sloupceKoncept = sloupceVlastni();
         kresliDlazdiceOkno();
+        // zaměstnanec režimy nemá – věta mluví o hlavní stránce (pevný text, žádná data)
+        document.getElementById("dlazdiceKde").innerHTML = window.KBUI.can("vykaz.view")
+            ? "v režimu <b>Vlastní</b>" : "na hlavní stránce";
         const okno = document.getElementById("dlazdiceOkno");
         okno.hidden = false;
         obnovSloupceOkno();
@@ -2668,7 +2680,9 @@
     let rozpoctyCasovac = null;
 
     const rozpoctyVidet = () => {
-        const rezim = aktivniRezim();     // zaměstnanec má vždy „zakladni“
+        // zaměstnanec má od 30. 11. 2026 taky „vlastni“ – dlaždice je ale jen manažerská
+        if (!window.KBUI.can("vykaz.view")) return false;
+        const rezim = aktivniRezim();
         return rezim === "manazerska" ||
             (rezim === "vlastni" && nastaveniVlastni().some(d => d.id === "wRozpocty" && d.zap));
     };
@@ -4094,8 +4108,9 @@
             renderUpozVyzva();
         });
 
-        /* „Přizpůsobit" (schovávání dlaždic) je pryč – nikdo to nepoužíval
-           a nástěnka má ukazovat všem totéž. */
+        /* Staré „Přizpůsobit" (schovávání dlaždic jen v prohlížeči) je pryč;
+           od 30. 11. 2026 si dlaždice upraví každý oknem „Upravit dlaždice"
+           (aktivniRezim výš) a nastavení se drží u účtu. */
         renderOnline();
     });
 })();
