@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výkazy práce – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=369">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=369">
+    <link rel="stylesheet" href="assets/css/app.css?v=370">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=370">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -641,11 +641,11 @@
 </div>
 
 
-<script src="assets/js/taxonomy.js?v=369"></script>
-<script src="assets/js/ui.js?v=369"></script>
-<script src="assets/js/nabidka.js?v=369"></script>
-<script src="assets/js/vykazy.js?v=369"></script>
-<script type="module" src="assets/js/store.js?v=369"></script>
+<script src="assets/js/taxonomy.js?v=370"></script>
+<script src="assets/js/ui.js?v=370"></script>
+<script src="assets/js/nabidka.js?v=370"></script>
+<script src="assets/js/vykazy.js?v=370"></script>
+<script type="module" src="assets/js/store.js?v=370"></script>
 
 <script>
 (function () {
@@ -1945,9 +1945,43 @@
         });
     }
 
-    function prepniPenize() {
+    /* Peníze za heslem (Michal 3. 12. 2026: „v mém výkazu chci, abych musel
+       zadat heslo jako k projektům, abych se podíval pod ty tři tečky na
+       hodinovou sazbu"). Odkrytí sazby ve formuláři i peněz ve výpisu chce
+       u manažera odemčený zámek citlivých sekcí – stejné heslo a stejné tři
+       minuty jako stránky pod Projekty (KBUI.zamekOdemkni). Schování heslo
+       nechce. OSVČ a student vidí jen svoje částky, heslo neznají a zámek
+       se jich netýká. */
+    const zamekPenez = () => menimSazbu() ? window.KBUI.zamekOdemkni({
+        text: "Hodinové sazby a částky jsou za stejným heslem jako Projekty. " +
+              "Odemčení platí tři minuty od poslední práce."
+    }) : Promise.resolve(true);
+
+    async function prepniPenize() {
+        if (!penizeVidet && !(await zamekPenez())) return;
         penizeVidet = !penizeVidet;
         pouzijSkryti();
+    }
+
+    /** Schová odkryté sazby ve formuláři (zpět za „⋯ zobrazit"). */
+    function skryjSazby() {
+        document.querySelectorAll("[data-sazba-ukaz]").forEach(prepinac => {
+            const obal = prepinac.closest("span");
+            const pole = obal && obal.querySelector('[data-f="sazba"]');
+            const tecky = obal && obal.querySelector("[data-sazba-tecky]");
+            if (!pole || pole.hidden) return;
+            pole.hidden = true;
+            if (tecky) tecky.hidden = false;
+            prepinac.textContent = "zobrazit";
+        });
+    }
+
+    /** Zámek vypršel (tři minuty bez práce) → manažerovi se peníze zase schovají. */
+    function zamkniPenizePoCase() {
+        if (!menimSazbu() || !window.KBUI.zamekZalozen()) return;
+        if (window.KBUI.zamekPamet(window.KBUI.ZAMEK_KLIC)) return;
+        if (penizeVidet) { penizeVidet = false; pouzijSkryti(); }
+        skryjSazby();
     }
 
     /** Položka nabídky ⋯; false tomu, kdo peníze vidět nesmí (nabídka ji vynechá). */
@@ -2544,31 +2578,12 @@
         return (u && V.jmeno(u)) || "neznámý člověk";
     }
 
-    /** Povolení v jednotné podobě, nebo null. */
-    function zpetneZaznam(hodnota) {
-        if (!hodnota) return null;
-        if (typeof hodnota === "string") return { plati: hodnota, od: "", dny: [], vse: true };
-        if (typeof hodnota !== "object" || !hodnota.plati) return null;
-        return {
-            plati: String(hodnota.plati),
-            od: String(hodnota.od || ""),
-            dny: Array.isArray(hodnota.dny) ? hodnota.dny.slice() : [],
-            vse: false
-        };
-    }
-
-    /** Povolení, které člověku platí dnes – jinak null. */
-    function zpetnePlatne(uid) {
-        const z = zpetneZaznam((window.KB.zpetnePovoleni || {})[uid]);
-        return z && z.plati >= V.dnesISO() ? z : null;
-    }
-
-    /** Odemyká povolení den `datum`? */
-    function zpetneOdemyka(z, datum) {
-        if (!z) return false;
-        if (z.vse) return true;
-        return !!datum && ((!!z.od && datum >= z.od) || z.dny.indexOf(datum) !== -1);
-    }
+    /* Výklad povolení, platnost i samotné povolení / odmítnutí žádosti jsou
+       od 3. 12. 2026 v ui.js (KBUI.zpetne…, KBUI.povolZpetne) – stejnou logiku
+       používá Quick TO-DO a dlaždice na hlavní stránce. Tady jen odkazy. */
+    const zpetneZaznam = (hodnota) => window.KBUI.zpetneZaznam(hodnota);
+    const zpetnePlatne = (uid) => window.KBUI.zpetnePlatne(uid);
+    const zpetneOdemyka = (z, datum) => window.KBUI.zpetneOdemyka(z, datum);
 
     /** Smí přihlášený zapsat den `datum` do uzavřeného týdne?
         Uzavřený měsíc neodemkne žádné povolení (pravidla databáze taky ne). */
@@ -2594,23 +2609,9 @@
     }
 
     /** Poslední den platnosti povolení daného dnes: následující PRACOVNÍ den
-        (do jeho půlnoci) – pátek → pondělí, přeskočí víkend i státní svátek
-        (Michal 30. 11. 2026, Iris). */
-    function zpetnePlatiDo() {
-        let d = V.dnesISO();
-        for (let i = 0; i < 10; i++) {
-            d = dalsiPracovniDen(d);
-            if (!(window.KBUI.svatek && window.KBUI.svatek(d))) break;
-        }
-        return d;
-    }
-
-    function zpetnePlatnost(z) {
-        const dnes = V.dnesISO();
-        if (z.plati === dnes) return "platí už jen dnes do půlnoci";
-        if (z.plati === V.posunIso(dnes, 1)) return "platí dnes a zítra do půlnoci";
-        return "platí do " + V.denVTydnu(z.plati) + " " + V.czDatum(z.plati) + " včetně";
-    }
+        (pátek → pondělí, svátek se přeskočí; Michal 30. 11. 2026, Iris). */
+    const zpetnePlatiDo = () => window.KBUI.zpetnePlatiDo();
+    const zpetnePlatnost = (z) => window.KBUI.zpetnePlatnost(z);
 
     /** Nevyřízené žádosti: `mne` = ty, co čekají na mě (manažer),
         jinak ty, které jsem poslal já. */
@@ -2700,57 +2701,10 @@
         if (ok) $("zadostOverlay").hidden = true;
     }
 
-    /**
-     * Povolí člověku zpětný zápis – platí dnes a celý následující pracovní
-     * den, do půlnoci.
-     * Platná povolení se sčítají: dva vyřízené dny jsou dva dny, ne jen ten
-     * poslední (a včerejší, ještě platné, se tím prodlouží do zítřka).
-     * Vyřídí se tím i jeho čekající žádosti, které povolení pokrývá,
-     * a člověk dostane vzkaz, do kdy má zapsat.
-     */
-    async function povolZpetne(uid, datum, rezim) {
-        const bylo = zpetnePlatne(uid);
-        const nove = { plati: zpetnePlatiDo(), od: "", dny: [], kdo: window.KB_USER || "", ms: Date.now() };
-        if (bylo && !bylo.vse) { nove.od = bylo.od; nove.dny = bylo.dny.slice(); }
-        if (rezim === "od") {
-            nove.od = nove.od && nove.od < datum ? nove.od : datum;
-        } else if (nove.dny.indexOf(datum) === -1) {
-            nove.dny.push(datum);
-        }
-        // jednotlivé dny, které „od" už pokrývá, jsou navíc
-        nove.dny = nove.dny.filter(d => !nove.od || d < nove.od).sort();
-
-        const popis = (rezim === "od" ? "vše od " : "") + V.czDatum(datum);
-        await window.KB.ulozZpetnePovoleni({ [uid]: nove },
-            "povolil zpětný zápis: " + jmenoUid(uid) + " – " + popis);
-
-        const z = zpetneZaznam(nove);
-        for (const q of zadostiZpetne(true)) {
-            if (q.odKoho === uid && zpetneOdemyka(z, q.zadostZpetne.datum)) {
-                await window.KBUI.quickPrepni(q, true).catch(err => console.warn("Žádost se neodškrtla:", err));
-            }
-        }
-        // oznámení – bere se na vědomí (bez „co nejdříve", oznámení termín nemá)
-        await window.KB.saveQuickTodo(window.KB.newQuickId(), {
-            /* den jménem i datem – vzkaz si člověk může přečíst až druhý den */
-            text: "Zpětný zápis povolen: " + popis +
-                ". Zapiš výkaz nejpozději " + V.denVTydnu(nove.plati) + " " + V.czDatum(nove.plati) +
-                " – povolení platí do půlnoci toho dne.",
-            proUids: [uid],
-            druh: "info", rezim: "kazdy"
-        }).catch(err => console.warn("Vzkaz o povolení neodešel:", err));
-    }
-
-    /** Odmítnutí: žádost se odškrtne a člověk dostane vzkaz. */
-    async function odmitniZpetne(q) {
-        await window.KBUI.quickPrepni(q, true);
-        await window.KB.saveQuickTodo(window.KB.newQuickId(), {
-            text: "Zpětný zápis na " + V.czDatum(q.zadostZpetne.datum) +
-                " povolen nebyl. Kdyžtak se ozvi.",
-            proUids: [q.odKoho],
-            druh: "info", rezim: "kazdy"        // oznámení – bere se na vědomí
-        }).catch(err => console.warn("Vzkaz o odmítnutí neodešel:", err));
-    }
+    /** Povolení (jen den / od dne) a odmítnutí žádosti – společné s Quick TO-DO
+        a hlavní stránkou, viz KBUI.povolZpetne a KBUI.odmitniZpetne v ui.js. */
+    const povolZpetne = (uid, datum, rezim) => window.KBUI.povolZpetne(uid, datum, rezim);
+    const odmitniZpetne = (q) => window.KBUI.odmitniZpetne(q);
 
     /** Žádosti v okně manažera – každá se vyřídí jedním kliknutím. */
     function vykresliZadosti() {
@@ -5346,8 +5300,9 @@
         if (radkyBox().contains(box)) soucetDne();
     }
 
-    /* Odkrytí sazby v jedné položce – a zase schování. */
-    document.addEventListener("click", (event) => {
+    /* Odkrytí sazby v jedné položce – a zase schování. Odkrytí chce
+       u manažera heslo zámku (zamekPenez výš). */
+    document.addEventListener("click", async (event) => {
         const prepinac = event.target.closest("[data-sazba-ukaz]");
         if (!prepinac) return;
         const obal = prepinac.closest("span");
@@ -5355,6 +5310,8 @@
         const tecky = obal.querySelector("[data-sazba-tecky]");
         if (!pole) return;
         const odkryt = pole.hidden;
+        if (odkryt && !(await zamekPenez())) return;
+        if (!pole.isConnected) return;          // formulář se mezitím překreslil
         pole.hidden = !odkryt;
         tecky.hidden = odkryt;
         prepinac.textContent = odkryt ? "skrýt" : "zobrazit";
@@ -5866,6 +5823,10 @@
             prepniPenize();
         });
         pouzijSkryti();
+        /* práce se stránkou odemčení prodlužuje; po třech minutách bez ní
+           se odkryté peníze a sazby manažerovi zase schovají */
+        window.KBUI.zamekObnovujPri(window.KBUI.ZAMEK_KLIC);
+        setInterval(zamkniPenizePoCase, 15000);
 
         // druhy absence v legendě mřížky – z jednoho slovníku ve vykazy.js, stejně jako Vytížení týmu
         $("vtLegAbsence").innerHTML = V.legendaAbsenciHtml();

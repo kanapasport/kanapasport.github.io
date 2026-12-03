@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#1d556d">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Rozpočty zakázek – Pasport Kaňa</title>
+    <link rel="stylesheet" href="assets/css/app.css?v=370">
+    <link rel="apple-touch-icon" href="ikona-180.png">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="Pasport_Kana_black.png">
+    <style>
+        /* Rozpočty zakázek (3. 12. 2026): přehled zakázek → detail se stromem
+           čerpání a nálezy ke kontrole. Jen k prohlížení, nic se neukládá. */
+        .popisek { display: block; font-size: var(--fs-1); font-weight: 700; letter-spacing: .05em;
+            text-transform: uppercase; color: var(--muted); }
+        .sekce { padding: 14px 16px; gap: 12px; }
+        .sekce__hlava { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .sekce__hlava h3 { margin: 0; font-size: var(--fs-4); font-weight: 900; }
+        .kraje { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+        .kraj small { display: block; margin-top: 3px; font-size: var(--fs-1); color: var(--muted);
+            line-height: 1.45; font-variant-numeric: tabular-nums; }
+        .kraj--pozor b { color: var(--warn); }
+
+        /* ------------------------------------------------ tabulky ---------
+           Stejný vzhled jako tabulky ve Správě (.pt). Na telefonu se řádky
+           přeskládají do kartiček – popisek sloupce je v data-l. */
+        .rtab-obal { overflow-x: auto; }
+        .rtab { width: 100%; border-collapse: collapse; font-size: var(--fs-2); background: var(--surface); }
+        .rtab th { text-align: left; font-size: var(--fs-1); letter-spacing: .05em; text-transform: uppercase;
+            color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+        .rtab td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+        .rtab .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .rtab tbody tr.klik { cursor: pointer; }
+        .rtab tbody tr.klik:hover { background: var(--accent-tint); }
+        .rtab a.zak { color: inherit; text-decoration: none; font-weight: 800; }
+        .rtab a.zak:hover, .rtab a.zak:focus-visible { color: var(--accent); text-decoration: underline; }
+        .rtab tfoot td { font-weight: 800; border-top: 1px solid var(--line); border-bottom: 0; }
+        .cislo { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-1); color: var(--muted); }
+        .minus { color: var(--danger); font-weight: 800; }
+        .popis-zapisu { min-width: 180px; max-width: 360px; line-height: 1.4; }
+        @media (max-width: 760px) {
+            .rtab--karty thead { display: none; }
+            .rtab--karty, .rtab--karty tbody, .rtab--karty tfoot { display: block; }
+            .rtab--karty tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px;
+                padding: 9px 4px; border-bottom: 1px solid var(--line-soft); }
+            .rtab--karty td { display: block; border: 0; padding: 0; min-width: 0; }
+            .rtab--karty td.cela { grid-column: 1 / -1; }
+            .rtab--karty td.num { text-align: left; white-space: normal; }
+            .rtab--karty td[data-l]::before { content: attr(data-l); display: block; font-size: 11px;
+                font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+            .rtab--karty td:empty { display: none; }
+            .popis-zapisu { max-width: none; min-width: 0; }
+        }
+
+        /* stav zakázky a úrovně nálezů */
+        .stav { display: inline-block; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-1);
+            font-weight: 800; white-space: nowrap; border: 1px solid transparent; }
+        .stav--ok { background: var(--ok-tint); color: var(--ok); }
+        .stav--pozor { background: var(--warn-tint); color: var(--warn); }
+        .stav--pres { background: var(--danger-tint); color: var(--danger); }
+        .stav--bez { background: var(--bg-soft); color: var(--muted); border-color: var(--line); }
+        .stav--info { background: var(--accent-tint); color: var(--accent); }
+        .stav--chyba { background: var(--danger-tint); color: var(--danger); }
+        .odznak { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: var(--r-pill);
+            font-size: var(--fs-1); font-weight: 800; text-align: center; background: var(--bg-soft);
+            color: var(--muted); border: 1px solid var(--line); }
+        .odznak--ano { background: var(--warn-tint); color: var(--warn); border-color: transparent; }
+        .dil { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: var(--r-pill);
+            font-size: 11px; font-weight: 800; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
+
+        /* malý pruh čerpání: výplň do 100 %, čárka na stovce */
+        .pruh { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+        .pruh__draha { position: relative; flex: 1 1 auto; height: 8px; min-width: 60px; background: var(--bg);
+            border-radius: var(--r-pill); overflow: hidden; }
+        .pruh__vypln { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); border-radius: var(--r-pill); }
+        .pruh__vypln--pozor { background: var(--warn); }
+        .pruh__vypln--pres { background: var(--danger); }
+        .pruh__cislo { flex: none; min-width: 42px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+        /* pruh čerpání a hotovosti v detailu – stejný jako karta Ekonomika ve Správě */
+        .ekopruh { display: grid; grid-template-columns: 74px minmax(0, 1fr) 48px; gap: 10px 10px;
+            align-items: center; padding: 12px 12px 22px; background: var(--surface);
+            border: 1px solid var(--line-soft); border-radius: var(--radius); }
+        .ekopruh__popis { font-size: var(--fs-1); font-weight: 700; letter-spacing: .05em;
+            text-transform: uppercase; color: var(--muted); }
+        .ekopruh__draha { position: relative; height: 12px; background: var(--bg); border-radius: var(--r-pill); }
+        .ekopruh__vypln { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-pill); background: var(--ok); }
+        .ekopruh__vypln--pozor { background: var(--warn); }
+        .ekopruh__vypln--pres { background: var(--danger); }
+        .ekopruh__vypln--hotovo { background: var(--accent); }
+        .ekopruh__mez { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--warn); }
+        .ekopruh__mez--100 { background: var(--danger); }
+        .ekopruh__mez em { position: absolute; top: 100%; right: 4px; margin-top: 3px; font-style: normal;
+            font-size: var(--fs-1); font-weight: 700; color: var(--warn); white-space: nowrap; }
+        .ekopruh__mez--100 em { right: auto; left: 4px; color: var(--danger); }
+        .ekopruh__cislo { text-align: right; font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+
+        .hlaska { padding: 8px 12px; border-radius: var(--radius); font-size: var(--fs-2); line-height: 1.5;
+            background: var(--bg-soft); border: 1px solid var(--line-soft); }
+        .hlaska--pozor { background: var(--warn-tint); border-color: transparent; color: #7a3a06; }
+        .hlaska--ok { background: var(--ok-tint); border-color: transparent; color: var(--ok); }
+
+        /* ------------------------------------------------ strom čerpání ---
+           Nativní <details>: rozbaluje se klikem i klávesnicí (Enter, mezera). */
+        .strom { display: flex; flex-direction: column; gap: 2px; }
+        .strom details { margin-left: 14px; border-left: 2px solid var(--line-soft); }
+        .strom > details { margin-left: 0; border-left: 0; }
+        .strom details > summary, .strom__soucet {
+            list-style: none; display: grid; gap: 4px 10px; align-items: center; padding: 6px 8px;
+            grid-template-columns: 14px minmax(0, 1fr) 72px 104px 50px 190px;
+            grid-template-areas: "sip nazev hod kc podil budget"; border-radius: var(--radius); }
+        .strom details > summary { cursor: pointer; }
+        .strom details > summary::-webkit-details-marker { display: none; }
+        .strom details > summary:hover { background: var(--accent-tint); }
+        .strom details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .strom .sip { grid-area: sip; width: 0; height: 0; border-top: 5px solid transparent;
+            border-bottom: 5px solid transparent; border-left: 6px solid var(--muted); transition: transform .12s; }
+        .strom details[open] > summary .sip { transform: rotate(90deg); }
+        .strom .u-nazev { grid-area: nazev; min-width: 0; line-height: 1.35; }
+        .strom .u-nazev b { font-weight: 800; overflow-wrap: anywhere; }
+        .strom .u-hod { grid-area: hod; } .strom .u-kc { grid-area: kc; font-weight: 800; }
+        .strom .u-podil { grid-area: podil; color: var(--muted); }
+        .strom .u-budget { grid-area: budget; min-width: 0; font-size: var(--fs-1); }
+        .strom .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--fs-2); }
+        .strom__soucet { background: var(--bg-soft); font-weight: 800; }
+        .strom__telo { padding: 2px 0 8px 14px; }
+        .strom__hlavicka { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+            color: var(--muted); padding-top: 0; padding-bottom: 0; }
+        @media (max-width: 760px) {
+            .strom details > summary, .strom__soucet {
+                grid-template-columns: 14px minmax(0, 1fr) auto auto;
+                grid-template-areas: "sip nazev nazev nazev" ". hod kc podil" ". budget budget budget"; }
+            .strom .num { text-align: left; }
+            .strom__hlavicka { display: none; }
+            .strom details { margin-left: 6px; }
+            .strom__telo { padding-left: 6px; }
+        }
+
+        /* nálezy */
+        .nalez { border: 1px solid var(--line-soft); border-left: 4px solid var(--warn); border-radius: var(--radius);
+            background: var(--surface); }
+        .nalez--chyba { border-left-color: var(--danger); }
+        .nalez--info { border-left-color: var(--accent); }
+        .nalez > summary { list-style: none; cursor: pointer; padding: 9px 12px; display: flex; gap: 10px; align-items: flex-start; }
+        .nalez > summary::-webkit-details-marker { display: none; }
+        .nalez > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .nalez__text { min-width: 0; line-height: 1.45; }
+        .nalez__text b { display: block; font-size: var(--fs-3); }
+        .nalez__text span { display: block; font-size: var(--fs-2); color: var(--muted); }
+        .nalez__telo { padding: 0 12px 12px; }
+        .nalezy { display: flex; flex-direction: column; gap: 8px; }
+
+        @media print {
+            .strom details > summary, .nalez > summary { break-inside: avoid; }
+            .rtab-obal { overflow: visible; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="appHeader"></div>
+
+<!-- sloupec s mezerou jako u Správy: karta zámku (KBUI.zamekCitlive) se vkládá před obsah -->
+<main class="wrap" style="padding-top:26px;padding-bottom:60px;display:flex;flex-direction:column;gap:18px">
+
+    <div id="stop" class="card center" style="padding:40px 24px" hidden>
+        <b>Na rozpočty zakázek nemáš právo</b>
+        <p class="small muted" style="margin-top:6px;line-height:1.6">
+            Tahle stránka je pro manažery. Když si myslíš, že tu být máš,
+            ozvi se hlavnímu správci.
+        </p>
+    </div>
+
+    <div id="obsah" hidden style="display:flex;flex-direction:column;gap:18px">
+
+        <!-- =========================================== přehled zakázek -->
+        <div id="prehled" style="display:flex;flex-direction:column;gap:14px">
+            <div>
+                <h2 class="nadpis-stranky">Rozpočty zakázek</h2>
+                <p class="small muted" style="margin-top:3px;line-height:1.6">
+                    Kolik má která zakázka rozpočet, kolik se z něj utratilo a kde je něco
+                    podezřelého. Klikni na zakázku – uvidíš, kdo a za co ho čerpal, až po
+                    jednotlivé výkazy. Stránka nic nemění, je jen k prohlížení.
+                </p>
+            </div>
+
+            <section class="card col sekce">
+                <div class="row row--wrap no-print" style="gap:8px;align-items:center">
+                    <input type="search" id="hledat" class="field" style="max-width:280px"
+                           placeholder="Hledat zakázku (číslo, název)…" aria-label="Hledat zakázku">
+                    <button type="button" class="chip" id="btnJenNalezy" aria-pressed="false">Jen s nálezy</button>
+                    <button type="button" class="chip" id="btnUzavrene" aria-pressed="false">I uzavřené</button>
+                    <span class="grow"></span>
+                    <button type="button" class="btn btn--ghost btn--sm" id="btnNaklady" hidden>Načíst externí náklady</button>
+                </div>
+                <div id="souhrn" class="kraje"></div>
+                <div id="prehledTab"></div>
+                <p id="prehledPozn" class="tiny muted" style="margin:0;line-height:1.6"></p>
+            </section>
+        </div>
+
+        <!-- ============================================ detail zakázky -->
+        <div id="detail" hidden style="display:flex;flex-direction:column;gap:14px"></div>
+    </div>
+</main>
+
+<script src="assets/js/taxonomy.js?v=370"></script>
+<script src="assets/js/doc.js?v=370"></script>
+<script src="assets/js/ui.js?v=370"></script>
+<script src="assets/js/vykazy.js?v=370"></script>
+<!-- čisté výpočty stránky (strom čerpání, nálezy, přehled) -->
+<script src="assets/js/rozpocty.js?v=370"></script>
+<script type="module" src="assets/js/store.js?v=370"></script>
+
+<script>
+(function () {
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (value) => window.KBUI.esc(value);
+    const V = window.KBVYK;
+    const R = window.KBRozpocty;
+    const KB = () => window.KB;
+
+    /* ------------------------------------------------------------ stav */
+    let hledani = "";
+    let jenNalezy = false;
+    let iUzavrene = false;
+    let cleneni = R.VYCHOZI_CLENENI;
+    const otevrene = new Set();          // id rozbalených uzlů stromu
+    const nakladyCache = {};             // id projektu → ruční externí náklady (načtené)
+    const nakladyStav = {};              // id projektu → "nacitam" | "chyba"
+    const starsiStav = {};               // název zakázky → "nacitam" | "hotovo" | "chyba"
+    let fakturyChteno = false;
+    let fakturyPrisly = false;
+    let projektyPrisly = false;
+    let sledovaniZapnuto = false;
+
+    /** Co je v adrese: ?z=<id projektu>, nebo ?n=<název> u rozpočtu bez projektu. */
+    const adresa = () => {
+        const p = new URLSearchParams(location.search);
+        return { z: p.get("z") || "", n: p.get("n") || "" };
+    };
+    const odkazZakazky = (r) => "rozpocty.html?" + (r.id ? "z=" + encodeURIComponent(r.id)
+        : "n=" + encodeURIComponent(r.nazev));
+
+    const smiFaktury = () => window.KBUI.can("finance.view");
+    const jmeno = (uid) => { const u = V.clovek(uid); return u ? V.jmeno(u) : ""; };
+    const pct = (x) => x === null || x === undefined ? "–" : Math.round(x) + " %";
+    const hod = (h) => V.hod(Math.round((Number(h) || 0) * 10) / 10);
+
+    function vstup() {
+        const kb = KB();
+        return {
+            projekty: kb.projektyDocs || [], rozpocty: kb.rozpocty || {}, vykazy: kb.vykazy || [],
+            ukoly: kb.ukoly || [], budgety: kb.ukolBudgety || {},
+            faktury: (fakturyPrisly && smiFaktury()) ? (kb.faktury || []) : null,
+            jmeno: jmeno
+        };
+    }
+
+    /* ----------------------------------------------------- drobné kusy */
+
+    function pruhHtml(cerpaniPct, uroven) {
+        if (cerpaniPct === null || cerpaniPct === undefined) return '<span class="muted">–</span>';
+        const sirka = Math.max(0, Math.min(100, cerpaniPct));
+        return '<span class="pruh" title="' + esc("Čerpáno " + pct(cerpaniPct)) + '">' +
+            '<span class="pruh__draha"><span class="pruh__vypln pruh__vypln--' + esc(uroven || "ok") +
+                '" style="width:' + esc(sirka.toFixed(1)) + '%"></span></span>' +
+            '<span class="pruh__cislo">' + esc(pct(cerpaniPct)) + "</span></span>";
+    }
+
+    const stavHtml = (stav) => '<span class="stav stav--' + esc(stav) + '">' +
+        esc((R.STAVY[stav] || R.STAVY.ok).text) + "</span>";
+
+    /** Pruh čerpání a hotovosti na společném měřítku – stejný jako ve Správě. */
+    function ekoPruhHtml(e) {
+        const cerpani = e.cerpaniPct || 0;
+        const skala = Math.min(200, Math.max(120, Math.ceil(cerpani / 10) * 10));
+        const sirka = (p) => Math.max(0, Math.min(100, p / skala * 100)).toFixed(2) + "%";
+        const meze = (popisky) => [V.PRAH_POZOR, V.PRAH_PRES].map(m =>
+            '<span class="ekopruh__mez' + (m >= V.PRAH_PRES ? " ekopruh__mez--100" : "") +
+                '" style="left:' + esc(sirka(m)) + '">' + (popisky ? "<em>" + esc(m) + " %</em>" : "") + "</span>").join("");
+        const radek = (popis, p, trida, popisky) =>
+            '<span class="ekopruh__popis">' + esc(popis) + "</span>" +
+            '<div class="ekopruh__draha"><div class="ekopruh__vypln ' + esc(trida) + '" style="width:' +
+                esc(sirka(p || 0)) + '"></div>' + meze(popisky) + "</div>" +
+            '<b class="ekopruh__cislo">' + esc(pct(p)) + "</b>";
+        return '<div class="ekopruh" role="img" aria-label="' +
+            esc("Čerpáno " + pct(e.cerpaniPct) + " rozpočtu, hotovo " + pct(e.hotovoPct)) + '">' +
+            radek("Čerpáno", e.cerpaniPct, "ekopruh__vypln--" + (e.uroven || "ok"), false) +
+            radek("Hotovo", e.hotovoPct, "ekopruh__vypln--hotovo", true) + "</div>";
+    }
+
+    const kraj = (popis, hodnota, pod, trida, id) =>
+        '<div class="kraj' + (trida ? " " + trida : "") + '"><b' + (id ? ' id="' + esc(id) + '"' : "") + ">" +
+        hodnota + "</b><span>" + esc(popis) +
+        "</span>" + (pod ? "<small>" + pod + "</small>" : "") + "</div>";
+
+    /** Odkaz na zápis ve Výkazech: v živém okně přímo na řádek (?zapis=),
+        starší přes člověka a den (vykazy.html si starší období dotáhne). */
+    function odkazZapisu(z) {
+        const okno = KB().vykazyOknoOd || "";
+        if (z.id && z.datum && (!okno || z.datum >= okno)) return "vykazy.html?zapis=" + encodeURIComponent(z.id);
+        return "vykazy.html?kdo=" + encodeURIComponent(z.uid || "") + "&od=" + encodeURIComponent(z.datum || "") +
+            "&do=" + encodeURIComponent(z.datum || "");
+    }
+
+    /** Název úkolu zápisu (holý text). */
+    function nazevUkolu(z, ukolMapa) {
+        if (!z.ukolId) return "";
+        const u = ukolMapa.get(z.ukolId);
+        return u ? (u.nazev || "Úkol bez názvu") : "(smazaný úkol)";
+    }
+
+    /**
+     * Tabulka zápisů. `radky` = [{ zapis, dil, poznamka }]; peníze a hodiny
+     * se násobí dílem – součet řádků pak sedí na uzel stromu.
+     */
+    function zapisyTabulka(radky, ukolMapa) {
+        if (!radky.length) return '<p class="tiny muted" style="margin:4px 0">Žádné zápisy.</p>';
+        return '<div class="rtab-obal"><table class="rtab rtab--karty"><thead><tr>' +
+            "<th>Datum</th><th>Kdo</th><th>Úkol</th><th class=\"num\">Hodin</th><th class=\"num\">Sazba</th>" +
+            '<th class="num">Práce</th><th class="num">Oběd + doprava</th><th class="num">Celkem</th>' +
+            "<th>Popis práce</th><th class=\"no-print\"></th></tr></thead><tbody>" +
+            radky.map(r => {
+                const z = r.zapis;
+                const k = r.dil === undefined ? 1 : r.dil;
+                const castka = Number(z.castka) || 0;
+                const obed = Number(z.obedKc) || 0, doprava = Number(z.dopravaKc) || 0;
+                const prace = z.castkaPrace !== undefined && z.castkaPrace !== null && z.castkaPrace !== ""
+                    ? Number(z.castkaPrace) || 0 : castka - obed - doprava;
+                const sazba = Number(z.sazba) || 0;
+                const dilText = k < 0.9999 ? '<span class="dil" title="' +
+                    esc("Zápis je rozdělený mezi víc technologií nebo pater – tady se počítá jen jeho díl. Celý zápis: " +
+                        V.hod(z.hodiny) + ", " + V.kc(castka)) + '">díl ' + esc(Math.round(k * 100)) + " %</span>" : "";
+                const popis = [z.nazev, z.cinnost && z.cinnost !== z.nazev ? z.cinnost : "",
+                    z.technologie ? "tech. " + z.technologie : "", z.patro ? [z.budova, z.patro].filter(Boolean).join(" ") : ""]
+                    .filter(Boolean).join(" · ");
+                return "<tr>" +
+                    '<td data-l="Datum" style="white-space:nowrap">' + esc(V.czDatum(z.datum)) + "</td>" +
+                    '<td data-l="Kdo"><b>' + esc(z.osoba || jmeno(z.uid) || "?") + "</b></td>" +
+                    '<td data-l="Úkol" class="cela">' + (nazevUkolu(z, ukolMapa) ? esc(nazevUkolu(z, ukolMapa))
+                        : '<span class="muted">bez úkolu</span>') + "</td>" +
+                    '<td data-l="Hodin" class="num">' + esc(hod((Number(z.hodiny) || 0) * k)) + dilText + "</td>" +
+                    '<td data-l="Sazba" class="num">' + (sazba ? esc(V.kc(sazba)) + "/h" : '<span class="minus">chybí</span>') + "</td>" +
+                    '<td data-l="Práce" class="num">' + esc(V.kc(prace * k)) + "</td>" +
+                    '<td data-l="Oběd + doprava" class="num">' + (obed || doprava ? esc(V.kc((obed + doprava) * k)) : "–") + "</td>" +
+                    '<td data-l="Celkem" class="num"><b' + (castka ? "" : ' class="minus"') + ">" + esc(V.kc(castka * k)) + "</b></td>" +
+                    '<td data-l="Popis práce" class="cela popis-zapisu">' + esc(popis) +
+                        (z.poznamka ? '<div class="tiny muted">' + esc(z.poznamka) + "</div>" : "") +
+                        (r.poznamka ? '<div class="tiny" style="color:var(--warn);font-weight:700">' + esc(r.poznamka) + "</div>" : "") +
+                    "</td>" +
+                    '<td class="no-print cela"><a class="btn btn--ghost btn--sm" href="' + esc(odkazZapisu(z)) +
+                        '" title="Otevřít ve Výkazech">Výkazy</a></td>' +
+                "</tr>";
+            }).join("") + "</tbody></table></div>";
+    }
+
+    /* =============================================================
+       PŘEHLED ZAKÁZEK
+       ============================================================= */
+
+    function vykresliPrehled() {
+        const d = vstup();
+        const vsechny = R.prehled(Object.assign(d, { naklady: nakladyCache, iUzavrene: iUzavrene }));
+        const radky = vsechny.filter(r => R.odpovidaHledani(r, hledani) && (!jenNalezy || r.nalezu > 0));
+        const s = R.soucty(radky);
+
+        $("souhrn").innerHTML =
+            kraj("Zakázek", esc(radky.length === vsechny.length ? String(radky.length) : radky.length + " z " + vsechny.length)) +
+            kraj("Rozpočet celkem", esc(V.kc(s.rozpocet))) +
+            kraj("Čerpáno celkem", esc(V.kc(s.cerpano)), "práce " + esc(V.kc(s.prace)) + " · externí " + esc(V.kc(s.externi))) +
+            kraj("Zbývá celkem", esc(V.kc(s.rozpocet - s.cerpano)), "", s.rozpocet - s.cerpano < 0 ? "kraj--minus" : "") +
+            kraj("Nálezů ke kontrole", esc(String(s.nalezu)), "", s.nalezu ? "kraj--pozor" : "");
+
+        $("prehledTab").innerHTML = radky.length
+            ? '<div class="rtab-obal"><table class="rtab rtab--karty" id="tabPrehled"><thead><tr>' +
+                "<th>Zakázka</th><th class=\"num\">Rozpočet</th><th class=\"num\">Čerpáno</th><th class=\"num\">Zbývá</th>" +
+                "<th>Čerpání</th><th class=\"num\">Hotovo</th><th>Stav</th><th class=\"num\">Nálezy</th>" +
+                "</tr></thead><tbody>" +
+                radky.map(r => {
+                    const e = r.eko;
+                    return '<tr class="klik" data-odkaz="' + esc(odkazZakazky(r)) + '" data-stav="' + esc(r.stav) + '">' +
+                        '<td class="cela"><a class="zak" data-nav href="' + esc(odkazZakazky(r)) + '">' + esc(r.nazev) + "</a>" +
+                            '<div class="cislo">' + esc(r.cislo || "bez čísla") + (r.uzavreno ? " · uzavřená" : "") +
+                            (!r.id ? " · jen rozpočet, projekt ve Správě není" : "") +
+                            (e.neuplne && starsiStav[r.nazev] !== "hotovo" ? " · jen poslední 4 měsíce" : "") + "</div></td>" +
+                        '<td data-l="Rozpočet" class="num">' + (e.rozpocet ? esc(V.kc(e.rozpocet)) : '<span class="muted">nezadán</span>') + "</td>" +
+                        '<td data-l="Čerpáno" class="num" title="' + esc("práce " + V.kc(e.prace) + " + externí " + V.kc(e.externi) +
+                            (r.nakladyNacteny ? "" : " (externí náklady zatím nenačtené)")) + '">' + esc(V.kc(e.cerpano)) +
+                            (r.nakladyNacteny ? "" : "*") + "</td>" +
+                        '<td data-l="Zbývá" class="num' + (e.rozpocet && e.zbyva < 0 ? " minus" : "") + '">' +
+                            (e.rozpocet ? esc(V.kc(e.zbyva)) : "–") + "</td>" +
+                        '<td data-l="Čerpání" class="cela">' + pruhHtml(e.cerpaniPct, e.uroven) + "</td>" +
+                        '<td data-l="Hotovo" class="num">' + esc(pct(e.hotovoPct)) + "</td>" +
+                        '<td data-l="Stav">' + stavHtml(r.stav) +
+                            (e.predbihaVarovani ? '<div class="tiny" style="color:var(--warn);font-weight:700">předbíhá o ' +
+                                esc(e.predbiha) + " b.</div>" : "") + "</td>" +
+                        '<td data-l="Nálezy" class="num"><span class="odznak' + (r.nalezu ? " odznak--ano" : "") + '">' +
+                            esc(r.nalezu) + "</span></td>" +
+                    "</tr>";
+                }).join("") + "</tbody></table></div>"
+            : '<div class="hlaska">' + (vsechny.length ? "Žádná zakázka neodpovídá hledání nebo filtru."
+                : "Zatím tu nic není – žádná otevřená zakázka nemá rozpočet ani vykázanou práci.") + "</div>";
+
+        const nenactene = radky.filter(r => r.id && !r.nakladyNacteny);
+        $("btnNaklady").hidden = !nenactene.length;
+        $("btnNaklady").textContent = "Načíst externí náklady (" + nenactene.length + ")";
+        $("btnNaklady").dataset.ids = nenactene.map(r => r.id).join(",");
+        const okno = KB().vykazyOknoOd || "";
+        $("prehledPozn").innerHTML =
+            "Čerpáno = práce z výkazů (uložené částky) + externí náklady, stejně jako karta Ekonomika ve Správě projektů." +
+            (nenactene.length ? " * Externí náklady se kvůli šetření databáze načítají až u otevřené zakázky – " +
+                "u zakázek s hvězdičkou zatím nejsou; načte je tlačítko nahoře." : "") +
+            (okno ? " Výkazy jsou živě jen od " + esc(V.czDatum(okno)) + "; starší se dotáhnou po otevření zakázky." : "") +
+            " Nálezy nepočítají ručně změněné částky (ty jsou v detailu jen pro informaci).";
+    }
+
+    async function nactiNakladyVsech(ids) {
+        $("btnNaklady").disabled = true;
+        await Promise.all(ids.map(id => nactiNaklady(id, true)));
+        $("btnNaklady").disabled = false;
+        prekresli();
+    }
+
+    /* =============================================================
+       DETAIL ZAKÁZKY
+       ============================================================= */
+
+    async function nactiNaklady(id, tise) {
+        if (!id || nakladyCache[id] !== undefined || nakladyStav[id] === "nacitam") return;
+        nakladyStav[id] = "nacitam";
+        try {
+            const f = await KB().loadProjektFinance(id);
+            nakladyCache[id] = Array.isArray(f && f.naklady) ? f.naklady : [];
+            delete nakladyStav[id];
+        } catch (err) {
+            console.warn("Externí náklady se nenačetly:", err);
+            nakladyStav[id] = "chyba";
+        }
+        if (!tise) prekresli();
+    }
+
+    /** Starší výkazy zakázky (mimo živé okno) – jednorázově, jen pro otevřenou. */
+    async function nactiStarsi(nazev, projekt) {
+        const okno = KB().vykazyOknoOd || "";
+        if (!nazev || !okno || starsiStav[nazev]) return;
+        // projekt, který začal až v okně, starší výkazy mít nemůže
+        if (projekt && projekt.zacatek && projekt.zacatek >= okno) { starsiStav[nazev] = "zbytecne"; return; }
+        starsiStav[nazev] = "nacitam";
+        prekresli();
+        try {
+            await KB().nactiVykazyZakazky(nazev);
+            starsiStav[nazev] = "hotovo";
+        } catch (err) {
+            console.warn("Starší výkazy se nenačetly:", err);
+            starsiStav[nazev] = "chyba";
+        }
+        prekresli();
+    }
+
+    function zapocitejFaktury() {
+        if (!smiFaktury() || fakturyChteno) return;
+        fakturyChteno = true;
+        KB().on("faktury", () => { fakturyPrisly = true; prekresli(); });
+        KB().watchFaktury();
+        prekresli();
+    }
+
+    /** Uzel stromu jako <details>; nejnižší úroveň nese tabulku zápisů. */
+    function uzelHtml(uzel, ukolMapa) {
+        const druhy = { tech: "technologie", ukol: "úkol", clovek: "člověk", mesic: "měsíc", patro: "budova a patro" };
+        let budget = "";
+        if (uzel.budget > 0) {
+            budget = pruhHtml(uzel.cerpaniPct, uzel.uroven) +
+                '<div class="muted" title="' + esc(uzel.druh === "tech"
+                    ? "Čerpání celé technologie proti jejímu rozpočtu (" + (uzel.zdrojBudgetu === "technologie"
+                        ? "rozpočet technologie" : "součet budgetů úkolů") + ")"
+                    : "Čerpání celého úkolu (všechny jeho výkazy) proti budgetu úkolu") + '">' +
+                esc(V.kc(uzel.cerpanoCelkem)) + " z " + esc(V.kc(uzel.budget)) + "</div>";
+        } else if (uzel.druh === "ukol" && uzel.klic && ukolMapa.has(uzel.klic)) {
+            budget = '<span class="muted">bez budgetu</span>';
+        }
+        const telo = uzel.deti
+            ? uzel.deti.map(d => uzelHtml(d, ukolMapa)).join("")
+            : zapisyTabulka(uzel.zapisy, ukolMapa);
+        return '<details data-uzel="' + esc(uzel.id) + '"' + (otevrene.has(uzel.id) ? " open" : "") + ">" +
+            "<summary>" +
+                '<span class="sip" aria-hidden="true"></span>' +
+                '<span class="u-nazev"><b' + (uzel.klic ? "" : ' style="color:var(--warn)"') + ">" + esc(uzel.nazev) + "</b> " +
+                    '<span class="tiny muted">' + esc(druhy[uzel.druh] || "") + " · " +
+                    esc(V.pocet(uzel.zapisu, ["zápis", "zápisy", "zápisů"])) + "</span></span>" +
+                '<span class="num u-hod">' + esc(hod(uzel.hodiny)) + "</span>" +
+                '<span class="num u-kc">' + esc(V.kc(uzel.castka)) + "</span>" +
+                '<span class="num u-podil" title="podíl z práce na zakázce">' + esc(pct(uzel.podil)) + "</span>" +
+                '<span class="u-budget">' + budget + "</span>" +
+            "</summary>" +
+            '<div class="strom__telo">' + telo + "</div></details>";
+    }
+
+    /** Řádky nálezu podle druhu. */
+    function nalezTeloHtml(n, ukolMapa, d) {
+        const nazev = d.nazev;
+        if (n.zapisy) {
+            return zapisyTabulka(n.zapisy.map(z => ({ zapis: z, poznamka: poznamkaNalezu(n.druh, z, ukolMapa, nazev) })), ukolMapa);
+        }
+        if (n.ukoly) {
+            return '<div class="rtab-obal"><table class="rtab rtab--karty"><thead><tr><th>Úkol</th>' +
+                '<th class="num">Budget</th><th class="num">Čerpáno</th><th class="num">Hodin</th><th>Čerpání</th>' +
+                '<th class="num">Hotovo</th><th class="no-print"></th></tr></thead><tbody>' +
+                n.ukoly.map(x => "<tr>" +
+                    '<td class="cela"><b>' + esc(x.ukol.nazev || "Úkol bez názvu") + "</b>" +
+                        '<div class="tiny muted">' + esc([x.ukol.technologie, x.ukol.budova, x.ukol.patro].filter(Boolean).join(" · ")) + "</div></td>" +
+                    '<td data-l="Budget" class="num">' + (x.budget ? esc(V.kc(x.budget)) : '<span class="minus">žádný</span>') + "</td>" +
+                    '<td data-l="Čerpáno" class="num">' + esc(V.kc(x.cerpano)) + "</td>" +
+                    '<td data-l="Hodin" class="num">' + esc(hod(x.hodiny)) + "</td>" +
+                    '<td data-l="Čerpání" class="cela">' + pruhHtml(x.cerpaniPct, x.cerpaniPct >= V.PRAH_PRES ? "pres" : x.cerpaniPct >= V.PRAH_POZOR ? "pozor" : "ok") + "</td>" +
+                    '<td data-l="Hotovo" class="num">' + esc(pct(x.hotovoPct)) + "</td>" +
+                    '<td class="no-print cela"><a class="btn btn--ghost btn--sm" href="vykazy.html?ukolFiltr=' +
+                        esc(encodeURIComponent(x.ukol.id)) + '">Výkazy úkolu</a></td></tr>').join("") +
+                "</tbody></table></div>";
+        }
+        if (n.technologie) {
+            return '<div class="rtab-obal"><table class="rtab rtab--karty"><thead><tr><th>Co</th>' +
+                '<th class="num">Rozpočet</th><th class="num">Čerpáno</th><th class="num">Čerpání</th>' +
+                '<th class="num">Hotovo</th><th class="num">Předbíhá</th></tr></thead><tbody>' +
+                n.technologie.map(t => "<tr>" +
+                    '<td class="cela"><b>' + esc(t.nazev || "Celá zakázka") + "</b></td>" +
+                    '<td data-l="Rozpočet" class="num">' + (t.tech ? esc(V.kc(t.budget)) : esc(V.kc(d.eko.rozpocet))) + "</td>" +
+                    '<td data-l="Čerpáno" class="num">' + esc(V.kc(t.tech ? t.cerpano : d.eko.cerpano)) + "</td>" +
+                    '<td data-l="Čerpání" class="num">' + esc(pct(t.cerpaniPct)) + "</td>" +
+                    '<td data-l="Hotovo" class="num">' + esc(pct(t.hotovoPct)) + "</td>" +
+                    '<td data-l="Předbíhá" class="num">' + (t.predbiha !== undefined && t.predbiha !== null
+                        ? esc(t.predbiha + " b.") : "–") + "</td></tr>").join("") +
+                "</tbody></table></div>";
+        }
+        if (n.lide) {
+            return n.lide.map(o =>
+                '<div style="margin:6px 0 10px"><div class="row row--wrap" style="gap:6px 14px;align-items:baseline">' +
+                    "<b>" + esc(o.jmeno || "?") + "</b>" +
+                    '<span class="tiny muted">' + esc(V.pocet(o.zapisu, ["zápis", "zápisy", "zápisů"]) + " · " + hod(o.hodiny) +
+                        " · " + V.kc(o.castka)) + "</span></div>" +
+                    zapisyTabulka(o.zapisy.map(z => ({ zapis: z })), ukolMapa) + "</div>").join("");
+        }
+        return n.text ? '<p class="small" style="margin:0">' + esc(n.text) + "</p>" : "";
+    }
+
+    /** Jedna věta k zápisu v nálezu – co přesně je na něm špatně (holý text). */
+    function poznamkaNalezu(druh, z, ukolMapa, nazev) {
+        if (druh === "cizi-ukol") {
+            const u = ukolMapa.get(z.ukolId);
+            return u ? "Úkol patří zakázce „" + (u.projekt || "?") + "“, zápis je na „" + nazev + "“." : "";
+        }
+        if (druh === "rucni-castka") {
+            const o = R.ocekavanaCastka(z);
+            return o === null ? "" : "Podle hodin × sazby by to bylo " + V.kc(o) + ", uloženo je " + V.kc(z.castka) + ".";
+        }
+        if (druh === "bez-castky") return !(Number(z.sazba) > 0) ? "Chybí sazba." : "Částka 0 Kč.";
+        if (druh === "ukol-smazany") return "Úkol " + z.ukolId + " už v databázi není.";
+        return "";
+    }
+
+    function vykresliDetail() {
+        const box = $("detail");
+        const a = adresa();
+        const kb = KB();
+        const projekt = a.z ? (kb.projektyDocs || []).find(p => p.id === a.z) || null : null;
+        const nazev = projekt ? (projekt.nazev || "") : a.n;
+        const zpet = '<div class="no-print"><a class="btn btn--ghost btn--sm" data-nav href="rozpocty.html" id="btnZpet">← Přehled zakázek</a></div>';
+
+        if (!nazev) {
+            box.innerHTML = zpet + '<div class="card center" style="padding:30px 20px">' +
+                (a.z && !projektyPrisly ? '<span class="muted">Načítám zakázku…</span>'
+                    : "<b>Zakázka nenalezena</b><p class=\"small muted\" style=\"margin-top:6px\">Odkaz je asi starý, nebo byl projekt smazán.</p>") +
+                "</div>";
+            document.title = "Rozpočty zakázek – Pasport Kaňa";
+            return;
+        }
+        document.title = nazev + " – Rozpočty – Pasport Kaňa";
+
+        if (projekt) nactiNaklady(projekt.id);
+        nactiStarsi(nazev, projekt);
+
+        const d0 = vstup();
+        const d = R.zakazka(Object.assign(d0, {
+            nazev: nazev, projekt: projekt,
+            naklady: projekt ? (nakladyCache[projekt.id] || []) : [],
+            cleneni: cleneni
+        }));
+        const e = d.eko;
+        const ukolMapa = R.mapaUkolu(d0.ukoly);
+        const okno = kb.vykazyOknoOd || "";
+        const pctTrida = e.uroven === "pres" ? "kraj--minus" : e.uroven === "pozor" ? "kraj--pozor" : "";
+
+        /* ---- odkdy jsou výkazy započítané ---- */
+        const st = starsiStav[nazev];
+        let rozsah;
+        if (st === "nacitam") rozsah = '<div class="hlaska" id="stavStarsi">Načítám starší výkazy zakázky…</div>';
+        else if (st === "chyba") {
+            rozsah = '<div class="hlaska hlaska--pozor" id="stavStarsi"><b>Starší výkazy se nepodařilo načíst.</b> ' +
+                "Čísla jsou jen z výkazů od " + esc(V.czDatum(okno)) + " (poslední 4 měsíce) – skutečné čerpání může být vyšší. " +
+                "Zkus stránku načíst znovu.</div>";
+        } else {
+            rozsah = '<div class="hlaska" id="stavStarsi">' + (d.od
+                ? "Započítané všechny výkazy zakázky – nejstarší je z " + esc(V.czDatum(d.od)) + "."
+                : "Na zakázku zatím nikdo nic nevykázal.") +
+                (!okno ? "" : st === "hotovo" || st === "zbytecne" ? ""
+                    : " (Starší výkazy než " + esc(V.czDatum(okno)) + " se načtou za chvíli.)") + "</div>";
+        }
+        const nakladyHotove = !projekt || nakladyCache[projekt.id] !== undefined;
+
+        /* ---- hlavička ---- */
+        const hlavicka =
+            '<section class="card col sekce">' +
+                '<div class="sekce__hlava"><div style="min-width:0">' +
+                    '<h2 class="nadpis-stranky" id="detailNazev" style="overflow-wrap:anywhere">' + esc(nazev) + "</h2>" +
+                    '<p class="small muted" style="margin:3px 0 0">' +
+                        esc([projekt && projekt.cislo, projekt && (projekt.firma || projekt.objednatel), projekt && projekt.faze,
+                            projekt && projekt.uzavreno ? "uzavřená" : "",
+                            !projekt ? "jen rozpočet v číselníku, projekt ve Správě není" : ""].filter(Boolean).join(" · ")) +
+                    "</p></div>" + stavHtml(d.stav) + "</div>" +
+                '<div class="kraje" id="detailKraje">' +
+                    kraj("Rozpočet", e.rozpocet ? esc(V.kc(e.rozpocet)) : "nezadán") +
+                    kraj("Čerpáno", esc(V.kc(e.cerpano)),
+                        "práce " + esc(V.kc(e.prace)) + " · " + esc(hod(e.praceHodiny)) +
+                        "<br>externí " + esc(V.kc(e.externi)) + (nakladyHotove ? "" : " (načítám…)") +
+                        (e.fakturyZapocteny && e.nakladyFaktury ? " (z toho faktury " + esc(V.kc(e.nakladyFaktury)) + ")" : ""), "", "detailCerpano") +
+                    kraj("Zbývá", e.rozpocet ? esc(V.kc(e.zbyva)) : "–", "", e.zbyva < 0 && e.rozpocet ? "kraj--minus" : "") +
+                    kraj("Čerpání", esc(pct(e.cerpaniPct)), "", pctTrida) +
+                    kraj("Hotovo", esc(pct(e.hotovoPct)), e.predbihaVarovani ? '<em style="font-style:normal;color:var(--warn);font-weight:700">čerpání předbíhá o ' +
+                        esc(e.predbiha) + " b.</em>" : "") +
+                "</div>" +
+                (e.rozpocet ? ekoPruhHtml(e) : "") +
+                rozsah +
+            "</section>";
+
+        /* ---- nálezy ---- */
+        const pocet = R.pocetNalezu(d.nalezy);
+        const nalezy =
+            '<section class="card col sekce" id="sekceNalezy">' +
+                '<div class="sekce__hlava"><h3>Nálezy ke kontrole <span class="odznak' + (pocet ? " odznak--ano" : "") +
+                    '" id="pocetNalezu">' + esc(pocet) + "</span></h3>" +
+                    '<span class="tiny muted">klikni na nález – ukáže konkrétní zápisy a úkoly</span></div>' +
+                (d.nalezy.length
+                    ? '<div class="nalezy">' + d.nalezy.map(n =>
+                        '<details class="nalez nalez--' + esc(n.uroven) + '" data-nalez="' + esc(n.druh) + '"' +
+                            (otevrene.has("nalez:" + n.druh) ? " open" : "") + ">" +
+                            '<summary><span class="stav stav--' + esc(n.uroven) + '">' + esc(n.pocet) + "</span>" +
+                                '<span class="nalez__text"><b>' + esc(n.nadpis) + "</b><span>" + esc(n.proc) + "</span></span></summary>" +
+                            '<div class="nalez__telo">' + nalezTeloHtml(n, ukolMapa, d) + "</div></details>").join("") + "</div>"
+                    : '<div class="hlaska hlaska--ok">Nic podezřelého – všechny zápisy mají úkol, technologii a částku a nic není přes budget.</div>') +
+            "</section>";
+
+        /* ---- strom čerpání ---- */
+        const strom = d.strom;
+        const vsechnyUzly = [];
+        const projdi = (u) => { (u.deti || []).forEach(x => { vsechnyUzly.push(x.id); projdi(x); }); };
+        projdi(strom);
+        const stromHtml =
+            '<section class="card col sekce" id="sekceStrom">' +
+                '<div class="sekce__hlava"><h3>Za co se utratilo</h3>' +
+                    '<div class="row row--wrap no-print" style="gap:6px">' +
+                        '<button type="button" class="btn btn--ghost btn--sm" id="btnRozbalit">Rozbalit vše</button>' +
+                        '<button type="button" class="btn btn--ghost btn--sm" id="btnSbalit">Sbalit vše</button></div></div>' +
+                '<div class="row row--wrap no-print" style="gap:6px" role="group" aria-label="Členění stromu">' +
+                    Object.keys(R.CLENENI).map(k => '<button type="button" class="chip' + (k === cleneni ? " chip--active" : "") +
+                        '" data-cleneni="' + esc(k) + '" aria-pressed="' + (k === cleneni) + '">' + esc(R.CLENENI[k].nazev) + "</button>").join("") +
+                "</div>" +
+                '<p class="tiny muted" style="margin:0;line-height:1.6">Jen práce z výkazů (externí náklady jsou níž). ' +
+                    "Zápis rozdělený mezi víc technologií nebo pater se počítá po dílech – má značku „díl“. " +
+                    "Pruh u technologie a úkolu je čerpání celé technologie / celého úkolu proti jeho rozpočtu.</p>" +
+                (strom.zapisu
+                    ? '<div class="strom" id="strom" data-uzly="' + esc(vsechnyUzly.length) + '">' +
+                        '<div class="strom__soucet strom__hlavicka"><span></span><span>Položka</span><span class="num">Hodin</span>' +
+                            '<span class="num">Kč</span><span class="num">Podíl</span><span>Rozpočet / budget</span></div>' +
+                        '<div class="strom__soucet" id="stromCelkem"><span></span><span class="u-nazev">Celkem práce · ' +
+                            esc(V.pocet(strom.zapisu, ["zápis", "zápisy", "zápisů"])) + "</span>" +
+                            '<span class="num u-hod">' + esc(hod(strom.hodiny)) + "</span>" +
+                            '<span class="num u-kc">' + esc(V.kc(strom.castka)) + "</span>" +
+                            '<span class="num u-podil">100 %</span><span class="u-budget"></span></div>' +
+                        strom.deti.map(u => uzelHtml(u, ukolMapa)).join("") + "</div>"
+                    : '<div class="hlaska">Na zakázku zatím nikdo nevykázal práci.</div>') +
+            "</section>";
+
+        /* ---- externí náklady ---- */
+        const rucne = projekt ? (nakladyCache[projekt.id] || []) : [];
+        const fakt = (e.fakturyZapocteny ? (kb.faktury || []) : [])
+            .filter(f => f && (f.projekt || "") === nazev && V.fakturaNaklad(f) !== null);
+        const nakladyHtml =
+            '<section class="card col sekce" id="sekceExterni">' +
+                '<div class="sekce__hlava"><h3>Externí náklady</h3>' +
+                    (smiFaktury() && !fakturyChteno ? '<button type="button" class="btn btn--ghost btn--sm no-print" id="btnFaktury">' +
+                        "Započítat přijaté faktury</button>" : "") + "</div>" +
+                (!projekt ? '<div class="hlaska">Zakázka nemá projekt ve Správě – externí náklady k ní nejsou.</div>'
+                    : nakladyStav[projekt.id] === "chyba" ? '<div class="hlaska hlaska--pozor">Externí náklady se nepodařilo načíst – v čerpání chybí.</div>'
+                    : !nakladyHotove ? '<div class="hlaska">Načítám…</div>'
+                    : (rucne.length || fakt.length
+                        ? '<div class="rtab-obal"><table class="rtab rtab--karty" id="tabExterni"><thead><tr><th>Dodavatel</th><th>Popis</th>' +
+                            '<th>Datum</th><th>Zdroj</th><th class="num">Částka bez DPH</th></tr></thead><tbody>' +
+                            rucne.map(n => "<tr>" +
+                                '<td class="cela"><b>' + esc(n.dodavatel || "–") + "</b></td>" +
+                                '<td data-l="Popis" class="cela">' + esc(n.popis || "") + "</td>" +
+                                '<td data-l="Datum">' + esc(V.czDatum(n.datum || "")) + "</td>" +
+                                '<td data-l="Zdroj">ručně zapsaný</td>' +
+                                '<td data-l="Částka" class="num">' + esc(V.kc(n.castka)) + "</td></tr>").join("") +
+                            fakt.map(f => "<tr>" +
+                                '<td class="cela"><b>' + esc(f.protistrana || f.nazev || "–") + "</b></td>" +
+                                '<td data-l="Popis" class="cela">' + esc(["faktura " + (f.cislo || ""), f.kategorie].filter(Boolean).join(" · ")) + "</td>" +
+                                '<td data-l="Datum">' + esc(V.czDatum(f.duzp || f.vystaveno || "")) + "</td>" +
+                                '<td data-l="Zdroj">přijatá faktura</td>' +
+                                '<td data-l="Částka" class="num">' + esc(V.kc(V.fakturaNaklad(f))) + "</td></tr>").join("") +
+                            "</tbody><tfoot><tr><td colspan=\"4\">Celkem</td><td class=\"num\">" + esc(V.kc(e.externi)) + "</td></tr></tfoot></table></div>"
+                        : '<div class="hlaska">Žádné externí náklady.</div>')) +
+                '<p class="tiny muted" style="margin:0;line-height:1.6">Ručně zapsané náklady jsou ve Správě projektů → Plnění projektu → Externí náklady.' +
+                    (smiFaktury() ? (e.fakturyZapocteny ? " Přijaté faktury s touto zakázkou jsou započítané (bez DPH)."
+                        : " Přijaté faktury se započítají až po kliknutí – stejně jako ve Správě.") : "") + "</p>" +
+            "</section>";
+
+        box.innerHTML = zpet + hlavicka + nalezy + stromHtml + nakladyHtml;
+    }
+
+    /* =============================================================
+       OBSLUHA
+       ============================================================= */
+
+    function render() {
+        const smim = window.KBUI.can("vykaz.view");
+        $("obsah").hidden = !smim;
+        $("stop").hidden = smim;
+        if (!smim) return;
+        zapniSledovani();
+        const a = adresa();
+        const detail = !!(a.z || a.n);
+        $("prehled").hidden = detail;
+        $("detail").hidden = !detail;
+        if (detail) vykresliDetail();
+        else { vykresliPrehled(); document.title = "Rozpočty zakázek – Pasport Kaňa"; }
+    }
+
+    /* Data chodí po kouskách (výkazy, částky, úkoly, budgety…) – překresluje
+       se jednou za dávku, ne po každé události. */
+    let naplanovano = false;
+    function prekresli() {
+        if (naplanovano) return;
+        naplanovano = true;
+        setTimeout(() => { naplanovano = false; render(); }, 30);
+    }
+
+    function zapniSledovani() {
+        if (sledovaniZapnuto || !KB().currentUid || !KB().currentUid()) return;
+        sledovaniZapnuto = true;
+        KB().watchProjekty();
+        // rozpočty a sazby chodí s výkazy (tajný číselník)
+        KB().watchVykazy();
+        KB().watchUkoly();
+        KB().watchUkolyBudgety();
+    }
+
+    function jdi(href) {
+        history.pushState(null, "", href);
+        render();
+        window.scrollTo(0, 0);
+    }
+
+    document.addEventListener("DOMContentLoaded", async () => {
+        window.KBUI.mountNav({ active: "sprava.html", subbar: true });
+        window.KBUI.paintSubbar(window.KBUI.PODLISTA_PROJEKTY, "rozpocty.html");
+        // opona: peníze zakázek jsou za heslem k citlivým sekcím, jako celá podlišta Projekty
+        window.KBUI.zamekCitlive({ obsah: ["obsah"] });
+
+        $("hledat").addEventListener("input", () => { hledani = $("hledat").value.trim(); vykresliPrehled(); });
+        const prepinac = (id, nastav) => $(id).addEventListener("click", () => {
+            const zap = nastav();
+            $(id).classList.toggle("chip--active", zap);
+            $(id).setAttribute("aria-pressed", String(zap));
+            vykresliPrehled();
+        });
+        prepinac("btnJenNalezy", () => (jenNalezy = !jenNalezy));
+        prepinac("btnUzavrene", () => (iUzavrene = !iUzavrene));
+        $("btnNaklady").addEventListener("click", () =>
+            nactiNakladyVsech(($("btnNaklady").dataset.ids || "").split(",").filter(Boolean)));
+
+        // řádek přehledu: klik kamkoli do řádku = detail (odkaz v názvu umí i klávesnice)
+        $("prehledTab").addEventListener("click", (event) => {
+            if (event.target.closest("a[data-nav]")) return;     // obslouží obecný handler níž
+            const tr = event.target.closest("tr[data-odkaz]");
+            if (tr) jdi(tr.dataset.odkaz);
+        });
+        document.addEventListener("click", (event) => {
+            const a = event.target.closest("a[data-nav]");
+            if (a && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
+                event.preventDefault();
+                jdi(a.getAttribute("href"));
+            }
+        });
+        window.addEventListener("popstate", render);
+
+        $("detail").addEventListener("click", (event) => {
+            const c = event.target.closest("[data-cleneni]");
+            if (c) { cleneni = c.dataset.cleneni; vykresliDetail(); return; }
+            if (event.target.closest("#btnRozbalit")) {
+                $("detail").querySelectorAll("#strom details").forEach(x => { x.open = true; otevrene.add(x.dataset.uzel); });
+                return;
+            }
+            if (event.target.closest("#btnSbalit")) {
+                $("detail").querySelectorAll("#strom details").forEach(x => { x.open = false; otevrene.delete(x.dataset.uzel); });
+                return;
+            }
+            if (event.target.closest("#btnFaktury")) zapocitejFaktury();
+        });
+        // rozbalení se pamatuje, ať ho nepřepíše překreslení po příchodu dat
+        $("detail").addEventListener("toggle", (event) => {
+            const el = event.target;
+            const klic = el.dataset ? (el.dataset.uzel !== undefined ? el.dataset.uzel
+                : el.dataset.nalez ? "nalez:" + el.dataset.nalez : null) : null;
+            if (klic === null) return;
+            if (el.open) otevrene.add(klic); else otevrene.delete(klic);
+        }, true);
+
+        const rozhodni = () => {
+            window.KBUI.paintSubbar(window.KBUI.PODLISTA_PROJEKTY, "rozpocty.html");
+            render();
+        };
+        document.addEventListener("kb-role", rozhodni);
+        KB().on("users", prekresli);
+        KB().on("projekty-docs", () => { projektyPrisly = true; prekresli(); });
+        ["vykazy", "vykazy-meta", "ukoly", "ukoly-budgety"].forEach(ev => KB().on(ev, prekresli));
+
+        rozhodni();
+        await KB().whenReady();
+        rozhodni();
+    });
+})();
+</script>
+</body>
+</html>

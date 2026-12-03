@@ -475,6 +475,74 @@
         };
     };
 
+    /* ------------------------------------------- zámek jednoho údaje ----
+       Kde za zámkem není celá stránka, ale jeden údaj (hodinová sazba
+       a peníze ve Výkazech – Michal 3. 12. 2026: „chci, abych musel zadat
+       heslo jako k projektům"), ptá se na heslo okno. Stejné heslo, stejná
+       paměť odemčení (UI.ZAMEK_KLIC) i tři minuty jako u opony výš – kdo má
+       odemčené Projekty, heslo znovu nepíše, a naopak. Je to zase jen
+       opona, ne zabezpečení.
+
+       UI.zamekZalozen()   je v prohlížeči otisk založeného zámku?
+       UI.zamekOdemkni({ nadpis, text }) → Promise<boolean>
+         true  = odemčeno (už bylo, heslo sedí, nebo zámek nikdo nezaložil)
+         false = zrušeno, nebo heslo nejde ověřit (databáze neodpovídá) */
+
+    const zamekOtisk = () => {
+        try {
+            const d = JSON.parse(localStorage.getItem(UI.ZAMEK_KLIC + "_meta") || "null");
+            return d && d.salt && d.hash ? { salt: String(d.salt), hash: String(d.hash) } : null;
+        } catch (err) { return null; }
+    };
+    const zamekOtiskUloz = (m) => {
+        try {
+            if (m && m.hash) localStorage.setItem(UI.ZAMEK_KLIC + "_meta", JSON.stringify({ salt: m.salt, hash: m.hash }));
+            else localStorage.removeItem(UI.ZAMEK_KLIC + "_meta");
+        } catch (err) { /* soukromý režim */ }
+    };
+    let zamekOtiskOveren = false;       // otisk už na téhle stránce potvrdila databáze
+
+    UI.zamekZalozen = () => !!zamekOtisk();
+
+    UI.zamekOdemkni = async (volby) => {
+        const v = volby || {};
+        let meta = zamekOtisk();
+        if (!zamekOtiskOveren && window.KB && window.KB.loadZamek) {
+            /* Otisk z prohlížeče stačí hned; databáze ho na pozadí potvrdí
+               (změněné heslo pak staré odemčení zruší). Bez otisku se čeká. */
+            const dotaz = window.KB.loadZamek().then((m) => {
+                zamekOtiskOveren = true;
+                zamekOtiskUloz(m);
+                return m;
+            });
+            if (meta) dotaz.catch(() => {});
+            else {
+                try { meta = await dotaz; }
+                catch (err) {
+                    UI.toast("Heslo teď nejde ověřit – databáze neodpovídá. Zkus to za chvíli.", "error");
+                    return false;
+                }
+            }
+        }
+        if (!meta || !meta.hash) return true;                       // zámek nikdo nezaložil
+        if (UI.zamekPamet(UI.ZAMEK_KLIC) === meta.hash) return true;
+        for (;;) {
+            const heslo = await UI.zeptej({
+                nadpis: v.nadpis || "Zadej heslo k citlivým sekcím",
+                text: v.text || "Stejné heslo jako k Projektům. Odemčení platí tři minuty od poslední práce.",
+                typ: "password", ano: "Odemknout",
+                overeni: (h) => h ? true : "Zadej heslo."
+            });
+            if (heslo == null) return false;
+            const otisk = await UI.hashPassword(heslo, meta.salt);
+            if (otisk === meta.hash) {
+                UI.zamekZapamatuj(UI.ZAMEK_KLIC, otisk);
+                return true;
+            }
+            UI.toast("Nesprávné heslo.", "error");
+        }
+    };
+
     /* ------------------------------------------------------------- toast
        UI.toast(text, typ, { zpet }) – typ "error" / "warn" / nic (zelená).
        zpet = funkce, která akci vrátí (může vrátit Promise): v hlášce je
@@ -678,7 +746,8 @@
         return new Promise((hotovo) => {
             const id = "kbdlg" + (++dlgPocitadlo);
             const nebezpecne = !!v.nebezpecne;
-            const typ = v.typ === "number" || v.typ === "date" ? v.typ : "text";
+            // "password" jen pro heslo zámku (UI.zamekOdemkni) – znaky se nevypisují
+            const typ = v.typ === "number" || v.typ === "date" || v.typ === "password" ? v.typ : "text";
             const viceradku = sPolem && typ === "text" && !!v.viceradku;
             let nadpis = v.nadpis == null ? "" : String(v.nadpis);
             let text = v.text == null ? "" : String(v.text);
@@ -1841,6 +1910,9 @@
        Michalovi nebyl přehledný. */
     UI.PODLISTA_PROJEKTY = [
         { title: "SPRÁVA PROJEKTŮ", href: "sprava.html", need: "vykaz.view", zamek: true },
+        /* Rozpočty (3. 12. 2026): proklik zakázka → technologie / úkol → člověk
+           → zápisy a nálezy ke kontrole; jen k prohlížení. */
+        { title: "ROZPOČTY", href: "rozpocty.html", need: "vykaz.view", zamek: true },
         { title: "PLÁN PROJEKTŮ", href: "gantt.html", need: "vykaz.view", zamek: true },
         { title: "VYHODNOCENÍ MILNÍKŮ", href: "milniky-vyhodnoceni.html", need: "vykaz.view", zamek: true },
         { title: "SPRÁVA ZAMĚSTNANCŮ", href: "zamestnanci.html", need: "vykaz.view", zamek: true },
@@ -3234,6 +3306,206 @@
         }
     });
 
+    /* ------------------------------ zpětný zápis: povolení a žádosti ----
+       Jedna logika pro okno Zpětný zápis ve Výkazech, pro Quick TO-DO (panel
+       v pásu i dlaždice na hlavní stránce) a pro dlaždici Čeká na tvé
+       rozhodnutí (Michal 3. 12. 2026: „když mi do Quick TO-DO přijde, že
+       někdo chce povolit zpětný zápis, ať můžu rovnou rozhodnout, že to chci
+       schválit od toho a toho data – tak jak to je ve výkazech“). Do té doby
+       to bydlelo jen ve vykazy.html a jinde vedl jen odkaz „Vyřídit“.
+
+       Povolení v databázi (meta/zpetne): povoleni.{uid} = { plati, od, dny,
+       kdo, ms }. `plati` = poslední den platnosti: den povolení + následující
+       pracovní den (Michal 30. 11. 2026; pátek → pondělí, svátek se přeskočí).
+       Odemyká buď jednotlivé `dny`, nebo všechno `od` data. Starší podoba je
+       jen datum „do kdy“ a odemyká všechny dny – taková povolení doběhnou. */
+    const ZP_DNY = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
+    const zpDen = (iso) => iso ? ZP_DNY[new Date(iso + "T12:00:00").getDay()] : "";
+    const zpPosun = (iso, dni) => {
+        const d = new Date(iso + "T12:00:00");
+        d.setDate(d.getDate() + dni);
+        return denIso(d);
+    };
+    const zpJmeno = (uid) => {
+        const u = ((window.KB && window.KB.users) || []).find(x => x.id === uid);
+        return u ? (((u.first || "") + " " + (u.last || "")).trim() || u.email || "") : "";
+    };
+
+    /** Povolení v jednotné podobě { plati, od, dny, vse }, nebo null. */
+    UI.zpetneZaznam = (hodnota) => {
+        if (!hodnota) return null;
+        if (typeof hodnota === "string") return { plati: hodnota, od: "", dny: [], vse: true };
+        if (typeof hodnota !== "object" || !hodnota.plati) return null;
+        return {
+            plati: String(hodnota.plati),
+            od: String(hodnota.od || ""),
+            dny: Array.isArray(hodnota.dny) ? hodnota.dny.slice() : [],
+            vse: false
+        };
+    };
+
+    /** Povolení, které člověku platí dnes – jinak null. */
+    UI.zpetnePlatne = (uid) => {
+        const z = UI.zpetneZaznam(((window.KB && window.KB.zpetnePovoleni) || {})[uid]);
+        return z && z.plati >= dnesISO() ? z : null;
+    };
+
+    /** Odemyká povolení den `datum`? */
+    UI.zpetneOdemyka = (z, datum) => {
+        if (!z) return false;
+        if (z.vse) return true;
+        return !!datum && ((!!z.od && datum >= z.od) || z.dny.indexOf(datum) !== -1);
+    };
+
+    /** Poslední den platnosti povolení daného dnes: následující pracovní den. */
+    UI.zpetnePlatiDo = () => {
+        let d = dnesISO();
+        for (let i = 0; i < 10; i++) {
+            do { d = zpPosun(d, 1); } while ([0, 6].indexOf(new Date(d + "T12:00:00").getDay()) !== -1);
+            if (!UI.svatek(d)) break;
+        }
+        return d;
+    };
+
+    /** „platí dnes a zítra do půlnoci“ / „platí do pondělí 30. 11. 2026 včetně“. */
+    UI.zpetnePlatnost = (z) => {
+        const dnes = dnesISO();
+        if (z.plati === dnes) return "platí už jen dnes do půlnoci";
+        if (z.plati === zpPosun(dnes, 1)) return "platí dnes a zítra do půlnoci";
+        return "platí do " + zpDen(z.plati) + " " + czDatumKratke(z.plati) + " včetně";
+    };
+
+    /** Je den v měsíci uzavřeném čárou uzávěrky? Ten žádné povolení neodemkne. */
+    UI.zpetneZavrenyMesic = (datum) => !!(window.KB && window.KB.uzaverkaOd) &&
+        !!datum && datum < window.KB.uzaverkaOd;
+
+    /**
+     * Povolí člověku zpětný zápis: `rezim` "den" = jen `datum`, "od" = vše od
+     * něj. Platná povolení se sčítají (dva vyřízené dny jsou dva dny a včerejší,
+     * ještě platné, se tím prodlouží). Odškrtne jeho čekající žádosti, které
+     * povolení pokrývá a které čekají na přihlášeného, a pošle mu vzkaz, do
+     * kdy má zapsat. Kdo povolit nesmí, tomu zápis odmítne databáze.
+     * @returns {Promise<Object>} zapsané povolení
+     */
+    UI.povolZpetne = async (uid, datum, rezim) => {
+        const KB = window.KB;
+        const bylo = UI.zpetnePlatne(uid);
+        const nove = { plati: UI.zpetnePlatiDo(), od: "", dny: [], kdo: window.KB_USER || "", ms: Date.now() };
+        if (bylo && !bylo.vse) { nove.od = bylo.od; nove.dny = bylo.dny.slice(); }
+        if (rezim === "od") {
+            nove.od = nove.od && nove.od < datum ? nove.od : datum;
+        } else if (nove.dny.indexOf(datum) === -1) {
+            nove.dny.push(datum);
+        }
+        // jednotlivé dny, které „od" už pokrývá, jsou navíc
+        nove.dny = nove.dny.filter(d => !nove.od || d < nove.od).sort();
+
+        const popis = (rezim === "od" ? "vše od " : "") + czDatumKratke(datum);
+        await KB.ulozZpetnePovoleni({ [uid]: nove },
+            "povolil zpětný zápis: " + (zpJmeno(uid) || "neznámý člověk") + " – " + popis);
+
+        const z = UI.zpetneZaznam(nove);
+        const ja = KB.currentUid();
+        for (const q of (KB.quicktodo || []).slice()) {
+            if (!q.zadostZpetne || !q.zadostZpetne.datum || q.hotovo || q.odKoho !== uid) continue;
+            if (UI.quickAdresati(q).indexOf(ja) === -1) continue;
+            if (UI.zpetneOdemyka(z, q.zadostZpetne.datum)) {
+                await UI.quickPrepni(q, true).catch(err => console.warn("Žádost se neodškrtla:", err));
+            }
+        }
+        // oznámení – bere se na vědomí (bez „co nejdříve", oznámení termín nemá)
+        await KB.saveQuickTodo(KB.newQuickId(), {
+            /* den jménem i datem – vzkaz si člověk může přečíst až druhý den */
+            text: "Zpětný zápis povolen: " + popis +
+                ". Zapiš výkaz nejpozději " + zpDen(nove.plati) + " " + czDatumKratke(nove.plati) +
+                " – povolení platí do půlnoci toho dne.",
+            proUids: [uid],
+            druh: "info", rezim: "kazdy"
+        }).catch(err => console.warn("Vzkaz o povolení neodešel:", err));
+        return nove;
+    };
+
+    /** Odmítnutí: žádost se odškrtne a člověk dostane vzkaz. */
+    UI.odmitniZpetne = async (q) => {
+        await UI.quickPrepni(q, true);
+        await window.KB.saveQuickTodo(window.KB.newQuickId(), {
+            text: "Zpětný zápis na " + czDatumKratke(q.zadostZpetne.datum) +
+                " povolen nebyl. Kdyžtak se ozvi.",
+            proUids: [q.odKoho],
+            druh: "info", rezim: "kazdy"        // oznámení – bere se na vědomí
+        }).catch(err => console.warn("Vzkaz o odmítnutí neodešel:", err));
+    };
+
+    /** Čeká žádost o zpětný zápis na rozhodnutí přihlášeného? */
+    UI.jeZadostZpetne = (q) => {
+        const uid = window.KB && window.KB.currentUid ? window.KB.currentUid() : "";
+        return !!(q && q.zadostZpetne && q.zadostZpetne.datum && !q.hotovo && uid &&
+            q.odKoho !== uid && UI.quickAdresati(q).indexOf(uid) !== -1);
+    };
+
+    /**
+     * Tlačítka k žádosti: Povolit jen <den> / Povolit od <dne> / odmítnout –
+     * stejná jako v okně Zpětný zápis ve Výkazech. Kdo povolovat nesmí
+     * (Nastavení → Potvrzování), dostane „Potvrzuje: …“; den v uzavřeném
+     * měsíci jde jen odmítnout. Obsluha je níž (jeden posluchač pro celý web).
+     */
+    UI.quickZpetneHtml = (q) => {
+        if (!UI.jeZadostZpetne(q)) return "";
+        if (!UI.smimPotvrdit("zpetne")) return UI.potvrzujeHtml("zpetne");
+        const d = q.zadostZpetne.datum;
+        const den = esc(Number(d.slice(8, 10)) + ". " + Number(d.slice(5, 7)) + ".");
+        const id = esc(q.id);
+        const cely = esc(zpDen(d) + " " + czDatumKratke(d));
+        return '<span data-zp-akce="' + id + '" style="display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center">' +
+            (UI.zpetneZavrenyMesic(d)
+                ? '<span class="tiny" style="color:var(--warn);font-weight:700">měsíc je uzavřený – ' +
+                    (UI.isOwner() ? "zapiš za něj sám" : "zapíše jen hlavní správce") + "</span>"
+                : '<button type="button" class="btn btn--sm btn--primary" data-zp-vyrid="den" data-id="' + id +
+                    '" title="Povolit zápis jen na ' + cely + '">Povolit jen ' + den + "</button>" +
+                  '<button type="button" class="btn btn--sm btn--ghost" data-zp-vyrid="od" data-id="' + id +
+                    '" title="Povolit všechny uzavřené dny od ' + cely + '">Povolit od ' + den + "</button>") +
+            '<button type="button" class="linkbtn" data-zp-vyrid="ne" data-id="' + id +
+                '" style="color:var(--danger)">odmítnout</button>' +
+        "</span>";
+    };
+
+    /* Obsluha tlačítek všude kromě okna Zpětný zápis ve Výkazech – to má
+       vlastní (po vyřízení se překresluje) a kliky v něm sem nepatří. */
+    document.addEventListener("click", async (event) => {
+        const btn = event.target.closest && event.target.closest("[data-zp-akce] [data-zp-vyrid]");
+        if (!btn || btn.disabled) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const q = ((window.KB && window.KB.quicktodo) || []).find(x => x.id === btn.dataset.id);
+        if (!q || !UI.jeZadostZpetne(q)) return;
+        if (!UI.smimPotvrdit("zpetne")) return void UI.toast("Zpětný zápis povoluje někdo jiný.", "warn");
+        const akce = btn.dataset.zpVyrid;
+        const d = q.zadostZpetne.datum;
+        const kdo = q.odKohoJmeno || zpJmeno(q.odKoho) || "?";
+        if (akce !== "ne" && UI.zpetneZavrenyMesic(d)) {
+            return void UI.toast("Ten den je v uzavřeném měsíci – zpětný zápis ho neodemkne.", "warn");
+        }
+        if (akce === "ne" && !(await UI.potvrd({
+            nadpis: "Odmítnout žádost – " + kdo + ", " + czDatumKratke(d) + "?",
+            text: "Dostane o tom vzkaz.", ano: "Odmítnout", nebezpecne: true }))) return;
+        const obal = btn.closest("[data-zp-akce]");
+        if (obal) obal.querySelectorAll("button").forEach(b => { b.disabled = true; });
+        try {
+            if (akce === "ne") {
+                await UI.odmitniZpetne(q);
+                UI.toast("Žádost odmítnuta – " + kdo + ".");
+            } else {
+                const nove = await UI.povolZpetne(q.odKoho, d, akce);
+                UI.toast("Povoleno – " + kdo + ": " + (akce === "od" ? "vše od " : "") + czDatumKratke(d) +
+                    ", " + UI.zpetnePlatnost(nove) + ".");
+            }
+        } catch (err) {
+            console.error(err);
+            UI.toast("Nepovedlo se uložit.", "error");
+            if (obal && obal.isConnected) obal.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        }
+    });
+
     /* -------------------------------------------- hlídka uzávěrky ------
        Třetího v měsíci „vyskočí“ hlavnímu správci přehled, co komu za minulý
        měsíc chybí (Michal 12. 11. 2026, Iris). Jen dokud minulý měsíc nemá
@@ -3734,6 +4006,7 @@
         const ostatni = UI.quickAdresati(q).filter(x => x !== uid).map(jmeno).filter(Boolean);
         const obrazky = quickOknoObrazky.id === quickOknoId ? quickOknoObrazky.seznam : [];
         const info = UI.jeOznameni(q);
+        const zadostRozhoduji = jsemAdresat && !hotovoMne && UI.jeZadostZpetne(q) && UI.smimPotvrdit("zpetne");
 
         telo.innerHTML =
             '<div class="small muted" style="margin-bottom:8px">' +
@@ -3767,14 +4040,16 @@
 
             /* Splnit smí ten, komu vzkaz patří. Zadavatel mimo adresáty
                nemá co odškrtávat – u „každý sám" už vůbec. */
+            /* Žádost o zpětný zápis, o které rozhoduju: stejná tlačítka jako
+               v řádku (Povolit jen / Povolit od / odmítnout) a žádné „Splněno“
+               ani „Beru na vědomí“ – ty by ji jen odškrtly bez povolení. */
             (jsemAdresat && !(mujVzkaz && q.rezim === "kazdy")
-                ? '<div class="row" style="gap:8px;margin-top:14px">' +
-                    (q.zadostZpetne && !hotovoMne
-                        ? '<a class="btn btn--sm btn--primary" href="vykazy.html#zpetne">Vyřídit ve Výkazech</a>'
-                        : "") +
+                ? '<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap">' +
+                    (!hotovoMne && UI.jeZadostZpetne(q) ? UI.quickZpetneHtml(q) : "") +
                     (q.druh === "kratkyDen" && !hotovoMne ? UI.quickKratkyHtml(q) : "") +
                     UI.quickOtevritHtml(q) +
-                    (hotovoMne
+                    (zadostRozhoduji ? ""
+                        : hotovoMne
                         ? '<button type="button" class="btn btn--sm btn--ghost"' +
                             ' data-quick-hotovo="' + esc(q.id) + '" data-zpet="1">Vrátit</button>'
                         : info
@@ -3783,7 +4058,7 @@
                         : '<button type="button" class="btn btn--sm quicksplnit"' +
                             ' data-quick-hotovo="' + esc(q.id) + '">Splněno</button>') +
                     // oznámení má „Beru na vědomí" místo Splněno – druhé tlačítko by bylo navíc
-                    (!hotovoMne && !info
+                    (!hotovoMne && !info && !zadostRozhoduji
                         ? (UI.quickVzal(q, uid)
                             ? '<button type="button" class="btn btn--sm btn--ghost"' +
                                 ' data-quick-vzal="' + esc(q.id) + '" data-zpet="1">Zrušit beru na vědomí</button>'
@@ -4126,6 +4401,11 @@
             const jsemAdresat = adresati(q).indexOf(uid) !== -1;
             const vzatoMne = jsemAdresat && !hotovoMne && UI.quickVzal(q, uid);
             const odlozenoMne = jsemAdresat && !hotovoMne && UI.quickOdlozeno(q, uid);
+            /* Žádost o zpětný zápis, která čeká na mě: rozhoduje se tlačítky
+               Povolit jen / Povolit od / odmítnout – „Splněno“ a „Beru na
+               vědomí“ by ji jen odškrtly bez povolení, proto u ní nejsou. */
+            const zadostMne = jsemAdresat && !hotovoMne && UI.jeZadostZpetne(q);
+            const zadostRozhoduji = zadostMne && UI.smimPotvrdit("zpetne");
             // oznámení: štítek místo termínu a „co nejdříve", Beru na vědomí místo Splněno
             const info = UI.jeOznameni(q);
             const poTerminu = !hotovoMne && !info && q.doKdy && q.doKdy < dnesISO();
@@ -4205,16 +4485,16 @@
                 (q.poznamka && !info ? '<button type="button" class="btn btn--ghost btn--sm"' +
                     ' data-pozn-nahled="' + esc(q.poznamka) + '">Poznámka</button>' : "") +
                 UI.quickOtevritHtml(q) +
-                /* žádost o zpětný zápis se vyřizuje ve Výkazech – jedním
-                   kliknutím povolit den, od dne, nebo odmítnout (22. 9. 2026) */
-                (q.zadostZpetne && jsemAdresat && !hotovoMne
-                    ? '<a class="btn btn--primary btn--sm" href="vykazy.html#zpetne">Vyřídit</a>' : "") +
+                /* žádost o zpětný zápis se vyřídí rovnou tady – povolit jen den,
+                   od dne, nebo odmítnout (UI.quickZpetneHtml; 3. 12. 2026, dřív
+                   jen odkaz „Vyřídit“ do Výkazů) */
+                (zadostMne ? UI.quickZpetneHtml(q) : "") +
                 // krátký den: Zapsat Volno / Dopíšu výkaz (Michal 12. 11. 2026)
                 (q.druh === "kratkyDen" && jsemAdresat && !hotovoMne ? UI.quickKratkyHtml(q) : "") +
                 /* Beru na vědomí – jen pro adresáta a jen dokud to není
                    splněné. Zpátky se to vezme kliknutím na totéž. Oznámení
                    ho nemá – tam „Beru na vědomí" stojí místo Splněno. */
-                (jsemAdresat && !hotovoMne && !info
+                (jsemAdresat && !hotovoMne && !info && !zadostRozhoduji
                     ? (vzatoMne
                         ? '<button type="button" class="linkbtn" data-quick-vzal="' + esc(q.id) +
                             '" data-zpet="1" title="Zrušit beru na vědomí">Beru ✓</button>'
@@ -4233,7 +4513,7 @@
                 /* Zadavatel, který mezi adresáty není, nemá co odškrtávat –
                    splnění je na těch, komu vzkaz patří (oznámení za ně na
                    vědomí nebere ani u společného). */
-                (mujVzkaz && (q.rezim === "kazdy" || info)
+                ((mujVzkaz && (q.rezim === "kazdy" || info)) || zadostRozhoduji
                     ? ""
                     : (hotovoMne
                         ? '<button type="button" class="btn btn--ghost btn--sm" data-quick-hotovo="' +

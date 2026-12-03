@@ -8,8 +8,8 @@
     <meta name="apple-mobile-web-app-title" content="Pasport Kaňa">
     <meta name="theme-color" content="#1d556d">
     <title>Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=369">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=369">
+    <link rel="stylesheet" href="assets/css/app.css?v=370">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=370">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -204,6 +204,9 @@
            Ne, dopíšu výkaz) – text přes celou šířku, tlačítka pod ním */
         .qtrad:has([data-kratky-volno]) { flex-wrap: wrap; justify-content: flex-end; }
         .qtrad:has([data-kratky-volno]) > .grow { flex: 1 1 100%; }
+        /* totéž žádost o zpětný zápis: Povolit jen / Povolit od / odmítnout (3. 12. 2026) */
+        .qtrad:has([data-zp-akce]) { flex-wrap: wrap; justify-content: flex-end; }
+        .qtrad:has([data-zp-akce]) > .grow { flex: 1 1 100%; }
         /* Na telefonu by tlačítka (Poznámka, Beru na vědomí, Splněno) vedle
            textu zmáčkla vzkaz do sloupce po jednom slově – text jde přes
            celou šířku a tlačítka se zalomí pod něj. */
@@ -449,6 +452,9 @@
         .ndl__tlacitka { display: inline-flex; flex: none; gap: 6px; }
         .ndl__radek:has(.ndl__tlacitka) { flex-wrap: wrap; justify-content: flex-end; }
         .ndl__radek:has(.ndl__tlacitka) > .ndl__odkaz { flex: 1 1 220px; }
+        /* zpětný zápis má tři tlačítka (KBUI.quickZpetneHtml) – text přes celou šířku, tlačítka pod ním */
+        .ndl__radek:has([data-zp-akce]) { flex-wrap: wrap; justify-content: flex-end; }
+        .ndl__radek:has([data-zp-akce]) > .ndl__odkaz { flex: 1 1 100%; }
         /* Dnes v kalendáři: tečka podle druhu, barvy jen z tokenů webu */
         .kdnes__tecka { flex: none; width: 9px; height: 9px; border-radius: var(--r-sm); background: var(--dim); }
         .kdnes__tecka--akce { background: var(--accent); }
@@ -817,12 +823,12 @@
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=369"></script>
-<script src="assets/js/doc.js?v=369"></script>
-<script src="assets/js/ui.js?v=369"></script>
-<script src="assets/js/nabidka.js?v=369"></script>
-<script src="assets/js/vykazy.js?v=369"></script>
-<script type="module" src="assets/js/store.js?v=369"></script>
+<script src="assets/js/taxonomy.js?v=370"></script>
+<script src="assets/js/doc.js?v=370"></script>
+<script src="assets/js/ui.js?v=370"></script>
+<script src="assets/js/nabidka.js?v=370"></script>
+<script src="assets/js/vykazy.js?v=370"></script>
+<script type="module" src="assets/js/store.js?v=370"></script>
 
 <script>
 (function () {
@@ -1880,6 +1886,15 @@
             (odlozenoMne(q) ? '<br><span class="quickrad__vzato">odloženo do ' +
                 esc(window.KBUI.odlozenoText(q.odlozeno[uid])) + "</span>" : "");
 
+        /* Žádost o zpětný zápis, která čeká na mě: rozhoduje se tlačítky
+           (KBUI.quickZpetneHtml) – „Splněno“ a „Beru na vědomí“ by ji jen
+           odškrtly bez povolení, proto u ní nejsou. Kdo povolovat nesmí,
+           má místo tlačítek „Potvrzuje: …“ a řádek jako dřív. */
+        const zadostMne = (q, mujVzkaz) => !mujVzkaz && !hotovoPro(q, mujVzkaz) &&
+            window.KBUI.jeZadostZpetne(q);
+        const zadostRozhoduji = (q, mujVzkaz) => zadostMne(q, mujVzkaz) &&
+            window.KBUI.smimPotvrdit("zpetne");
+
         const radek = (q, mujVzkaz, navic = pod(q)) =>
             '<div class="row qtrad' +
                 (hotovoPro(q, mujVzkaz) ? " qtrad--hotovo"
@@ -1910,13 +1925,16 @@
                 // krátký den: potvrdit Volno / dopsat výkaz jako v panelu (Michal 13. 11. 2026)
                 (q.druh === "kratkyDen" && adresati(q).indexOf(uid) !== -1 && !hotovoPro(q, mujVzkaz)
                     ? window.KBUI.quickKratkyHtml(q) : "") +
+                /* žádost o zpětný zápis: Povolit jen / Povolit od / odmítnout rovnou
+                   tady, stejně jako v okně ve Výkazech (Michal 3. 12. 2026) */
+                (zadostMne(q, mujVzkaz) ? window.KBUI.quickZpetneHtml(q) : "") +
                 window.KBUI.quickOtevritHtml(q) +
                 // splněné mizí ze seznamu – proto pořádné tlačítko, ne zaškrtávátko
                 /* Zadavatel, který mezi adresáty není, nemá u „každý sám" co
                    odškrtávat – splnění je na těch, komu vzkaz patří. */
                 /* Beru na vědomí: na připomínku akce se nedá říct „splněno",
                    ale má přestat svítit (Michal 16. 9. 2026). */
-                (adresati(q).indexOf(uid) !== -1 && !hotovoPro(q, mujVzkaz) && !info(q)
+                (adresati(q).indexOf(uid) !== -1 && !hotovoPro(q, mujVzkaz) && !info(q) && !zadostRozhoduji(q, mujVzkaz)
                     ? (window.KBUI.quickVzal(q, uid)
                         ? '<button type="button" class="linkbtn" data-quick-vzal="' + esc(q.id) +
                             '" data-zpet="1" title="Zrušit beru na vědomí">Beru ✓</button>'
@@ -1930,7 +1948,7 @@
                             esc(q.id) + '">Vrátit hned</button>'
                         : window.KBUI.odlozitTlacitko('data-quick-odlozit="' + esc(q.id) + '"'))
                     : "") +
-                (mujVzkaz && (q.rezim === "kazdy" || info(q))
+                ((mujVzkaz && (q.rezim === "kazdy" || info(q))) || zadostRozhoduji(q, mujVzkaz)
                     ? ""
                     : (hotovoPro(q, mujVzkaz)
                         ? '<button type="button" class="btn btn--ghost btn--sm" data-quick-hotovo="' +
@@ -3488,7 +3506,10 @@
                     nazev: (q.odKohoJmeno || jmenoUid(q.odKoho) || "?") + " · zpětný zápis (" +
                         V.denVTydnu(q.zadostZpetne.datum) + ")",
                     meta: q.zadostZpetne.duvod || "", href: "vykazy.html#zpetne",
-                    tlacitko: '<a class="btn btn--sm btn--primary" href="vykazy.html#zpetne">Vyřídit</a>'
+                    /* Povolit jen / Povolit od / odmítnout rovnou v dlaždici
+                       (Michal 3. 12. 2026); kdo nesmí, má „Potvrzuje: …“ */
+                    tlacitko: window.KBUI.quickZpetneHtml(q) ||
+                        '<a class="btn btn--sm btn--primary" href="vykazy.html#zpetne">Vyřídit</a>'
                 }))
         };
     }

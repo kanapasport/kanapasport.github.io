@@ -3611,6 +3611,53 @@ KB.nactiVykazyRozsah = async (od, doKdy) => {
     return nove.length;
 };
 
+/**
+ * Dotáhne výkazy JEDNÉ zakázky za celou dobu – pro stránku Rozpočty
+ * (3. 12. 2026), kde se čerpání počítá od začátku zakázky, ne jen z živého
+ * okna. Ptá se podle rovnosti pole `zakazka` a `projekt` (zápis patří
+ * k zakázce jedním i druhým, viz V.zapisZakazky) a na částky podle
+ * `zakazka`; rozsah data se schválně nepřidává (chtělo by to složený index).
+ * Stojí tolik čtení, kolik má zakázka zápisů (×2 s částkami) – ne celou
+ * historii firmy jako `nactiVykazyRozsah`. Jen manažer: cizí zápisy ani
+ * částky jinému pravidla nevydají. Jednorázově, ne odběr.
+ * @returns {Promise<number>} kolik starších záznamů přibylo
+ */
+const zakazkyDotazene = new Set();
+KB.nactiVykazyZakazky = async (nazev) => {
+    if (authReady) await authReady;
+    requireDb();
+    const n = String(nazev || "");
+    if (!n || vykazyRezim !== "vse" || zakazkyDotazene.has(n)) return 0;
+
+    const nove = [];
+    const [podleZakazky, podleProjektu, castky] = await Promise.all([
+        getDocs(query(vykazyCol(), where("zakazka", "==", n))),
+        getDocs(query(vykazyCol(), where("projekt", "==", n))),
+        getDocs(query(castkyCol(), where("zakazka", "==", n)))
+    ]);
+    [podleZakazky, podleProjektu].forEach(snap =>
+        snap.forEach(d => nove.push({ id: d.id, ...d.data() })));
+
+    /* Co je v živém okně, už stránka má (a drží to odběr) – přidává se
+       jen starší, jinak by zápis smazaný v okně zůstal viset ve „starších". */
+    const okno = KB.vykazyOknoOd || "";
+    const znam = new Set(starsiZaznamy.map(z => z.id));
+    let pribylo = 0;
+    nove.forEach(z => {
+        if (znam.has(z.id) || !z.datum || (okno && z.datum >= okno)) return;
+        znam.add(z.id);
+        starsiZaznamy.push(z);
+        pribylo++;
+    });
+    castky.forEach(d => {
+        const c = d.data();
+        if (!okno || !c.datum || c.datum < okno) starsiCastky[d.id] = c;
+    });
+    zakazkyDotazene.add(n);
+    spojVykazy();
+    return pribylo;
+};
+
 /* POSUVNÉ OKNO. Manažer poslouchal úplně všechny výkazy od začátku –
    dneska pár desítek, po roce provozu ale desítky tisíc dokumentů na
    KAŽDÉ otevření stránky (a stejně tolik částek). Živě se proto drží jen
