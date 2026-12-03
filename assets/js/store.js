@@ -466,6 +466,7 @@ try {
             zrusVybaveni();
             zrusVybaveniPolozky();
             zrusKontakty();
+            zrusNastenku();
             if (tasksOdber) { try { tasksOdber(); } catch (e) {} tasksOdber = null; }
             KB.pritomnost = [];
             if (aktivityOdber) { try { aktivityOdber(); } catch (e) {} aktivityOdber = null; }
@@ -998,6 +999,8 @@ KB.saveQuickTodo = async (id, data, volby) => {
         zapis.chybi = Math.max(0, Math.min(8, Number(data.chybi) || 0));
     }
     if ("milnikId" in data) zapis.milnikId = String(data.milnikId || "").slice(0, 80);
+    // oznámení o novém poznatku na Nástěnce (3. 12. 2026) – Otevřít vede na nastenka.html?p=…
+    if ("poznatekId" in data) zapis.poznatekId = String(data.poznatekId || "").slice(0, 80);
     if ("opakovaniDen" in data) zapis.opakovaniDen = Number(data.opakovaniDen) || 0;
     if ("opakovaniKoren" in data) zapis.opakovaniKoren = String(data.opakovaniKoren || "").slice(0, 80);
     if ("opakovanyZ" in data) zapis.opakovanyZ = String(data.opakovanyZ || "").slice(0, 80);
@@ -8572,6 +8575,246 @@ KB.vlozKontakty = async (seznam) => {
     }
     if (zaznamy.length) KB.zapisAktivitu("kontakty", "Vloženo " + zaznamy.length + " kontaktů z Excelu");
     return zaznamy.length;
+};
+
+/* ------------------------------------------------------------- nástěnka ---
+   Firemní poznatky ze školení a z praxe (Michal 3. 12. 2026, výběr v Iris).
+   Číst i psát může každý člen; upravit kdokoli (pod sebou: updatedUid),
+   smazat autor a manažer, připnout jen manažer. Tvar hlídá firestore.rules
+   (blok Nástěnky), úklid polí assets/js/nastenka.js (window.KBNastenka) –
+   ten musí být na stránce PŘED store.js.
+     private/nastenka/poznatky/{pzn_<ms>_<n>}   poznatek (+ uzitecne { uid: true },
+                                                 komentaru, obrazku, nahled)
+     …/poznatky/{id}/komentare/{kom_<ms>_<n>}   { text, uid, jmeno, ms }
+     …/poznatky/{id}/obrazky/{img_<ms>_<n>}     { data, ms, kdo, uid } (jako Kontakty)
+     public/data/meta/nastenka                  { temata: [...] } – mění manažer
+   Odběr seznamu zapíná JEN stránka Nástěnka (každé čtení se počítá);
+   komentáře a obrázky se čtou až po otevření detailu. */
+
+const nastenkaCol = () => collection(db, "artifacts", APP_ID, "private", "nastenka", "poznatky");
+const poznatekDoc = (id) => doc(db, "artifacts", APP_ID, "private", "nastenka", "poznatky", id);
+const poznatekKomentareCol = (id) => collection(db, "artifacts", APP_ID, "private", "nastenka", "poznatky", id, "komentare");
+const poznatekKomentarDoc = (id, kid) => doc(db, "artifacts", APP_ID, "private", "nastenka", "poznatky", id, "komentare", kid);
+const poznatekObrazkyCol = (id) => collection(db, "artifacts", APP_ID, "private", "nastenka", "poznatky", id, "obrazky");
+const poznatekObrazekDoc = (id, n) => doc(db, "artifacts", APP_ID, "private", "nastenka", "poznatky", id, "obrazky", n);
+const ID_POZNATKU = /^[A-Za-z0-9_-]{1,80}$/;
+const ID_KOMENTARE = /^kom_\d{1,16}_\d{1,3}$/;
+const ID_OBRAZKU_POZNATKU = /^img_\d{1,16}_\d{1,3}$/;
+const nastenkaN = () => {
+    if (!window.KBNastenka) throw new Error("Chybí assets/js/nastenka.js – stránka ho musí načíst před store.js.");
+    return window.KBNastenka;
+};
+const hlidejIdPoznatku = (id) => { if (!ID_POZNATKU.test(String(id || ""))) throw new Error("Neplatné id poznatku."); };
+
+KB.nastenka = [];
+KB.nastenkaPrisla = false;
+KB.nastenkaChyba = null;        // chyba odběru (permission-denied = pravidla ještě nejsou zveřejněná)
+KB.nastenkaTemata = null;       // null = výchozí témata (meta dokument chybí)
+let nastenkaOdbery = [];
+
+function zrusNastenku() {
+    nastenkaOdbery.forEach(stop => { try { stop(); } catch (e) {} });
+    nastenkaOdbery = [];
+    KB.nastenka = [];
+    KB.nastenkaPrisla = false;
+    KB.nastenkaChyba = null;
+}
+
+/** Odběr poznatků a seznamu témat – volá ho jen stránka Nástěnka. */
+KB.watchNastenka = async () => {
+    if (nastenkaOdbery.length) return;
+    if (authReady) await authReady;
+    if (!db || !auth || !auth.currentUser || nastenkaOdbery.length) return;
+    nastenkaOdbery.push(onSnapshot(nastenkaCol(), (snap) => {
+        KB.nastenka = [];
+        snap.forEach(d => KB.nastenka.push(Object.assign({ id: d.id }, d.data())));
+        KB.nastenkaPrisla = true;
+        KB.nastenkaChyba = null;
+        emit("nastenka", KB.nastenka);
+    }, (err) => {
+        // bez zveřejněných pravidel to zaměstnanci spadne – stránka to řekne lidsky, ne konzole na každém kroku
+        console.warn("Nástěnka se nenačetla:", err && (err.code || err.message));
+        KB.nastenkaChyba = err || new Error("chyba");
+        KB.nastenkaPrisla = true;
+        emit("nastenka", KB.nastenka);
+    }));
+    nastenkaOdbery.push(onSnapshot(metaDoc("nastenka"), (snap) => {
+        const d = snap.exists() ? (snap.data() || {}) : {};
+        KB.nastenkaTemata = Array.isArray(d.temata) ? nastenkaN().cistaTemata(d.temata) : null;
+        emit("nastenka", KB.nastenka);
+    }, () => { /* bez dokumentu platí výchozí témata */ }));
+};
+
+/** Lidé, kterým jde oznámení o novém poznatku: aktivní, ne servisní účty, ne já. */
+function prijemciNastenky() {
+    const ja = KB.currentUid();
+    return (KB.users || []).filter(u => u && u.id && u.id !== ja && u.active !== false &&
+        u.typ !== "servis" && u.role !== "robot").map(u => u.id);
+}
+
+/**
+ * Uloží poznatek. Bez `id` založí nový (a pošle oznámení do Quick TO-DO všem
+ * ostatním), jinak upraví jen obsah a podepíše úpravu (updatedMs/By/Uid).
+ * Autor, hlasy, komentáře, obrázky a připnutí se úpravou nemění.
+ * `volby.pripnout` (jen manažer, jen u nového) = rovnou připnout nahoru. Vrací id.
+ */
+KB.ulozPoznatek = async (id, data, volby) => {
+    if (authReady) await authReady;
+    requireDb();
+    const p = nastenkaN().cisti(data);
+    if (!p.nadpis) throw new Error("Vyplň nadpis.");
+    const ja = KB.currentUid();
+    const kdo = String(window.KB_USER || "").slice(0, 120);
+    const ted = Date.now();
+    const podpis = { updatedMs: ted, updatedBy: kdo, updatedUid: ja };
+    if (id) {
+        hlidejIdPoznatku(id);
+        // updateDoc: poznatek, který mezitím někdo smazal, se tiše nezaloží znovu
+        await updateDoc(poznatekDoc(id), Object.assign(p, podpis));
+        KB.zapisAktivitu("nastenka", "Poznatek " + p.nadpis.slice(0, 80) + " upraven");
+        return id;
+    }
+    const noveId = "pzn_" + ted + "_" + Math.floor(Math.random() * 1000);
+    const pripnout = !!(volby && volby.pripnout) && jsemManazer();
+    await setDoc(poznatekDoc(noveId), Object.assign(p, {
+        uid: ja, jmeno: kdo, createdMs: ted,
+        uzitecne: {}, komentaru: 0, obrazku: 0, nahled: "",
+        pripnuto: pripnout ? ted : 0, pripnul: pripnout ? ja : ""
+    }, podpis));
+    KB.zapisAktivitu("nastenka", "Poznatek " + p.nadpis.slice(0, 80) + " založen");
+    /* Oznámení všem (Michal 3. 12. 2026): řádek „Zadal: <autor>" ukazuje vzkaz sám,
+       tlačítko Otevřít vede na poznatek (`poznatekId` → nastenka.html?p=…). */
+    const komu = prijemciNastenky();
+    if (komu.length) {
+        KB.saveQuickTodo(KB.newQuickId(), {
+            text: "Nový poznatek na Nástěnce: " + p.nadpis,
+            proUids: komu, poznatekId: noveId,
+            druh: "info", rezim: "kazdy"          // oznámení – každý bere na vědomí sám
+        }).catch(err => console.warn("Oznámení o novém poznatku neodešlo:", err));
+    }
+    return noveId;
+};
+
+/** Připnout nahoru / odepnout – jen manažer (hlídá i databáze). */
+KB.pripniPoznatek = async (id, ano) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    await updateDoc(poznatekDoc(id), { pripnuto: ano ? Date.now() : 0, pripnul: KB.currentUid() });
+};
+
+/** „Užitečné 👍" – přidá nebo odebere JEN můj hlas (mapa uid → true). */
+KB.uzitecnyPoznatek = async (id, ano) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    await updateDoc(poznatekDoc(id), { ["uzitecne." + KB.currentUid()]: ano ? true : deleteField() });
+};
+
+KB.nactiKomentarePoznatku = async (id) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    const snap = await getDocs(poznatekKomentareCol(id));
+    const ven = [];
+    snap.forEach(d => ven.push(Object.assign({ id: d.id }, d.data())));
+    ven.sort((a, b) => (Number(a.ms) || 0) - (Number(b.ms) || 0) || String(a.id).localeCompare(String(b.id)));
+    return ven;
+};
+
+/** Přidá komentář pod svým jménem a zvedne počet na poznatku. Vrací id. */
+KB.pridejKomentarPoznatku = async (id, text) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    const t = String(text == null ? "" : text).replace(/\r\n?/g, "\n").trim().slice(0, nastenkaN().LIMITY.komentar);
+    if (!t) throw new Error("Komentář je prázdný.");
+    const ted = Date.now();
+    const kid = "kom_" + ted + "_" + Math.floor(Math.random() * 1000);
+    await setDoc(poznatekKomentarDoc(id, kid), { text: t, uid: KB.currentUid(), jmeno: String(window.KB_USER || "").slice(0, 120), ms: ted });
+    await updateDoc(poznatekDoc(id), { komentaru: increment(1) })
+        .catch(err => console.warn("Počet komentářů se nezvedl:", err && err.message));
+    return kid;
+};
+
+/** Smaže komentář (vlastní; manažer každý) a srovná počet podle toho, co zbylo. */
+KB.smazKomentarPoznatku = async (id, kid) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    if (!ID_KOMENTARE.test(String(kid || ""))) throw new Error("Neplatné id komentáře.");
+    await deleteDoc(poznatekKomentarDoc(id, kid));
+    const zbyva = await KB.nactiKomentarePoznatku(id).catch(() => null);
+    if (zbyva) await updateDoc(poznatekDoc(id), { komentaru: zbyva.length })
+        .catch(err => console.warn("Počet komentářů se nesrovnal:", err && err.message));
+};
+
+KB.nactiObrazkyPoznatku = async (id) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    const snap = await getDocs(poznatekObrazkyCol(id));
+    const ven = [];
+    snap.forEach(d => ven.push(Object.assign({ id: d.id }, d.data())));
+    ven.sort((a, b) => (Number(a.ms) || 0) - (Number(b.ms) || 0) || String(a.id).localeCompare(String(b.id)));
+    return ven;
+};
+
+/**
+ * Obrázky poznatku naráz po tlačítku Uložit: `smazat` = id obrázků pryč,
+ * `pridat` = data URL (KBUI.zmensiObrazek), `nahled` = zmenšenina prvního
+ * obrázku, jak bude po změně (stránka ji spočítá; prázdná = beze změny, když
+ * první zůstal). Nejvýš KBNastenka.LIMITY.obrazku. Na poznatku pak srovná
+ * `obrazku` a `nahled` a podepíše úpravu (obrázky jsou obsah).
+ */
+KB.ulozObrazkyPoznatku = async (id, zmena) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    const smazat = ((zmena && zmena.smazat) || []).filter(n => ID_OBRAZKU_POZNATKU.test(String(n)));
+    const pridat = ((zmena && zmena.pridat) || []).filter(obrazekOk);
+    if (!smazat.length && !pridat.length) return;
+    const max = nastenkaN().LIMITY.obrazku;
+    const pred = await KB.nactiObrazkyPoznatku(id);
+    const zustane = pred.filter(o => smazat.indexOf(o.id) === -1);
+    if (zustane.length + pridat.length > max) throw new Error("Poznatek může mít nejvýš " + max + " obrázky.");
+    if (pridat.some(d => String(d).length > 1000000)) throw new Error("Obrázek je moc velký.");
+    for (const n of smazat) await deleteDoc(poznatekObrazekDoc(id, n));
+    const ted = Date.now();
+    for (let i = 0; i < pridat.length; i++) {
+        const n = "img_" + (ted + i) + "_" + Math.floor(Math.random() * 1000);
+        await setDoc(poznatekObrazekDoc(id, n), { data: pridat[i], ms: ted + i, kdo: window.KB_USER || "", uid: KB.currentUid() });
+    }
+    const pocetObr = zustane.length + pridat.length;
+    const nahled = zmena && obrazekOk(zmena.nahled) && String(zmena.nahled).length <= 90000 ? String(zmena.nahled) : "";
+    const patch = { obrazku: pocetObr, updatedMs: Date.now(), updatedBy: String(window.KB_USER || "").slice(0, 120), updatedUid: KB.currentUid() };
+    // první obrázek zůstal = zmenšenina se nemění; jinak nová (nebo prázdná)
+    if (!pocetObr) patch.nahled = "";
+    else if (!(pred.length && zustane.length && zustane[0].id === pred[0].id) || nahled) patch.nahled = nahled;
+    await updateDoc(poznatekDoc(id), patch);
+};
+
+/** Smaže poznatek i s komentáři a obrázky (Firestore podkolekce sám nemaže) – napřed ty. */
+KB.smazPoznatek = async (id) => {
+    if (authReady) await authReady;
+    requireDb();
+    hlidejIdPoznatku(id);
+    const p = (KB.nastenka || []).find(x => x.id === id);
+    for (const sloupec of [poznatekKomentareCol(id), poznatekObrazkyCol(id)]) {
+        const snap = await getDocs(sloupec);
+        for (const d of snap.docs) await deleteDoc(d.ref);
+    }
+    await deleteDoc(poznatekDoc(id));
+    KB.zapisAktivitu("nastenka", "Poznatek " + (p ? String(p.nadpis || "").slice(0, 80) + " " : "") + "smazán");
+};
+
+/** Seznam témat (jen manažer – meta dokumenty zapisuje správce). */
+KB.ulozTemataNastenky = async (temata) => {
+    if (authReady) await authReady;
+    requireDb();
+    const t = nastenkaN().cistaTemata(temata);
+    await setDoc(metaDoc("nastenka"), { temata: t, updatedMs: Date.now(), updatedBy: window.KB_USER || "" });
+    return t;
 };
 
 emit("boot");

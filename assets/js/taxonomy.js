@@ -272,6 +272,8 @@ window.KB_NAV = [
     },
     /* osobní poznámky se screenshoty – každý má svoje, sdílí, komu chce */
     { title: 'CHAT', href: 'poznamky.html', barva: '#a8432a' },
+    // firemní poznatky ze školení a z praxe – číst i psát může každý (Michal 3. 12. 2026)
+    { title: 'NÁSTĚNKA', href: 'nastenka.html', barva: '#a8432a' },
     // podklady pater se společnými značkami – parta si značí naráz
     { title: 'PLÁNY', href: 'plany.html', icon: 'map', barva: '#a8432a' },
     // kolik fotek je v BPH u které místnosti a technologie – podklad pro plánování focení

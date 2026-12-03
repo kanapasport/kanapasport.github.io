@@ -582,15 +582,18 @@ service cloud.firestore {
     // (historie – vlastní pravidlo výš, A1-13) a totéž smí robot (A3-06) –
     // Apps Script a nástroje na PC tu čtou a píšou upozornění, číselníky,
     // projekty, fotky BPH, vybavení, zálohu webu…
+    // Od 3. 12. 2026 vyjmutá ze ZÁPISU i `nastenka` (firemní poznatky) – manažer
+    // tam píše přes vlastní blok dole jako každý člen (autor, hlasy, tvar), navíc
+    // jen připíná a maže cizí.
     match /artifacts/firemni-kb-app/private/{kolekce}/{document=**} {
       allow read: if (spravce() || robot())
                      && !(kolekce in ['faktury', 'pokladna', 'potvrzovani', 'vyplaty', 'uzaverky', 'aktivity', 'mzdy']);
       allow delete: if (spravce() || robot())
                        && !(kolekce in ['faktury', 'pokladna', 'potvrzovani', 'vyplaty', 'vykazy', 'uzaverky',
-                                        'aktivity', 'mzdy']);
+                                        'aktivity', 'mzdy', 'nastenka']);
       allow create, update: if (spravce() || robot())
                        && !(kolekce in ['faktury', 'pokladna', 'potvrzovani', 'ukoly', 'milniky', 'vyplaty', 'vykazy',
-                                        'uzaverky', 'aktivity', 'mzdy']);
+                                        'uzaverky', 'aktivity', 'mzdy', 'nastenka']);
     }
     // ostatní pod `private/vykazy` (číselníky, zůstatky, kontrola týdnů, stavy
     // zápisu do Tabulek, přehledy…) zakládá, mění a maže manažer jako dřív;
@@ -1466,6 +1469,127 @@ service cloud.firestore {
         // s mazáním zprávy mizí i obrázky – smí ten, kdo smí smazat zprávu
         allow delete: if clen() && (poznData(id).uid == request.auth.uid
                                     || jsemZakladatel(poznData(id).listId));
+      }
+    }
+
+    // --- nástěnka = firemní poznatky ze školení a z praxe -------------------
+    //
+    //   private/nastenka/poznatky/{id}                 poznatek { nadpis, text, tema,
+    //                                                  skoleniNazev, skoleniDatum, odkaz,
+    //                                                  videa [], pripnuto (ms, 0 = ne),
+    //                                                  pripnul, uid + jmeno (autor),
+    //                                                  createdMs, updatedMs, updatedBy,
+    //                                                  updatedUid, uzitecne { uid: true },
+    //                                                  komentaru, obrazku, nahled }
+    //   private/nastenka/poznatky/{id}/komentare/{kid} { text, uid, jmeno, ms }
+    //   private/nastenka/poznatky/{id}/obrazky/{n}     { data, ms, kdo, uid } (jako Kontakty)
+    //
+    // (Michal 3. 12. 2026, výběr v Iris.) Číst a psát může každý člen. Upravit
+    // smí kdokoli – kdo mění obsah, podepíše se (`updatedUid`); autor
+    // (`uid`, `jmeno`) a čas založení se nemění. Smazat smí autor a manažer,
+    // připnout nahoru jen manažer. „Užitečné" je mapa uid → true a každý v ní
+    // mění jen svůj klíč (jako reakce v Chatu). Zachytávací pravidlo `private`
+    // výš tuhle kolekci k zápisu nepouští ani manažerovi – platí jen tenhle blok.
+    // Témata leží v `public/data/meta/nastenka` (čte člen, píše manažer – blok meta).
+    function poznatekCesta(pid) {
+      return /databases/$(database)/documents/artifacts/firemni-kb-app/private/nastenka/poznatky/$(pid);
+    }
+    // čas od prohlížeče kolem času serveru: ne z budoucnosti (casOk) a ne starší než den
+    function nastenkaCasOk(t) {
+      return casOk(t) && t >= request.time.toMillis() - 86400000;
+    }
+    function poznatekTvarOk(d) {
+      return d.keys().hasOnly(['nadpis', 'text', 'tema', 'skoleniNazev', 'skoleniDatum', 'odkaz', 'videa',
+                               'pripnuto', 'pripnul', 'uid', 'jmeno', 'createdMs', 'updatedMs', 'updatedBy',
+                               'updatedUid', 'uzitecne', 'komentaru', 'obrazku', 'nahled'])
+        && d.get('nadpis', '') is string && d.get('nadpis', '').size() >= 1 && d.get('nadpis', '').size() <= 200
+        && d.get('text', '') is string && d.get('text', '').size() <= 10000
+        && d.get('tema', '') is string && d.get('tema', '').size() <= 60
+        && d.get('skoleniNazev', '') is string && d.get('skoleniNazev', '').size() <= 200
+        && d.get('skoleniDatum', '') is string && d.get('skoleniDatum', '').size() <= 10
+        && d.get('odkaz', '') is string && d.get('odkaz', '').size() <= 500
+        && d.get('videa', []) is list && d.get('videa', []).size() <= 3
+        && (d.get('videa', []).size() < 1 || (d.videa[0] is string && d.videa[0].size() <= 500))
+        && (d.get('videa', []).size() < 2 || (d.videa[1] is string && d.videa[1].size() <= 500))
+        && (d.get('videa', []).size() < 3 || (d.videa[2] is string && d.videa[2].size() <= 500))
+        && d.get('pripnuto', 0) is number && d.get('pripnuto', 0) >= 0
+        && d.get('pripnul', '') is string && d.get('pripnul', '').size() <= 128
+        && d.get('jmeno', '') is string && d.get('jmeno', '').size() <= 120
+        && d.get('updatedBy', '') is string && d.get('updatedBy', '').size() <= 120
+        && d.get('uzitecne', {}) is map
+        && d.get('komentaru', 0) is int && d.get('komentaru', 0) >= 0 && d.get('komentaru', 0) <= 100000
+        && d.get('obrazku', 0) is int && d.get('obrazku', 0) >= 0 && d.get('obrazku', 0) <= 4
+        && d.get('nahled', '') is string && d.get('nahled', '').size() <= 90000;
+    }
+
+    match /artifacts/firemni-kb-app/private/nastenka/poznatky/{id} {
+      allow read: if clen();
+      // založit: každý člen jen sám za sebe, hlasovat jen za sebe, připnout jen manažer
+      allow create: if clen()
+                       && poznatekTvarOk(request.resource.data)
+                       && request.resource.data.uid == request.auth.uid
+                       && request.resource.data.get('updatedUid', '') == request.auth.uid
+                       && nastenkaCasOk(request.resource.data.get('createdMs', 0))
+                       && nastenkaCasOk(request.resource.data.get('updatedMs', 0))
+                       && request.resource.data.get('uzitecne', {}).keys().hasOnly([request.auth.uid])
+                       && request.resource.data.get('uzitecne', {}).get(request.auth.uid, true) == true
+                       && (spravce() || (request.resource.data.get('pripnuto', 0) == 0
+                                         && request.resource.data.get('pripnul', '') == ''));
+      allow update: if clen()
+                       && poznatekTvarOk(request.resource.data)
+                       // autor a čas založení se nemění
+                       && request.resource.data.uid == resource.data.uid
+                       && request.resource.data.get('jmeno', '') == resource.data.get('jmeno', '')
+                       && request.resource.data.get('createdMs', 0) == resource.data.get('createdMs', 0)
+                       // připnout / odepnout jen manažer, pod sebou a ne z budoucnosti
+                       && (!zmenenaPole(request.resource.data, resource.data).hasAny(['pripnuto', 'pripnul'])
+                           || (spravce()
+                               && casOk(request.resource.data.get('pripnuto', 0))
+                               && request.resource.data.get('pripnul', '') == request.auth.uid))
+                       // „Užitečné": každý mění jen svůj klíč (přidat true / odebrat)
+                       && (!zmenenaPole(request.resource.data, resource.data).hasAny(['uzitecne'])
+                           || (request.resource.data.get('uzitecne', {})
+                                 .diff(resource.data.get('uzitecne', {})).affectedKeys().hasOnly([request.auth.uid])
+                               && request.resource.data.get('uzitecne', {}).get(request.auth.uid, true) == true))
+                       // obsah (i obrázky) mění kdokoli, ale podepíše se sám a s dnešním časem
+                       && (!zmenenaPole(request.resource.data, resource.data)
+                              .hasAny(['nadpis', 'text', 'tema', 'skoleniNazev', 'skoleniDatum', 'odkaz', 'videa',
+                                       'obrazku', 'nahled', 'updatedMs', 'updatedBy', 'updatedUid'])
+                           || (request.resource.data.get('updatedUid', '') == request.auth.uid
+                               && nastenkaCasOk(request.resource.data.get('updatedMs', 0))));
+      allow delete: if clen() && (resource.data.uid == request.auth.uid || spravce());
+
+      match /komentare/{kid} {
+        allow read: if clen();
+        allow create: if clen()
+                         && exists(poznatekCesta(id))
+                         && request.resource.data.keys().hasOnly(['text', 'uid', 'jmeno', 'ms'])
+                         && request.resource.data.uid == request.auth.uid
+                         && request.resource.data.text is string
+                         && request.resource.data.text.size() >= 1
+                         && request.resource.data.text.size() <= 2000
+                         && request.resource.data.get('jmeno', '') is string
+                         && request.resource.data.get('jmeno', '').size() <= 120
+                         && nastenkaCasOk(request.resource.data.get('ms', 0));
+        // svůj komentář autor, každý manažer; autor poznatku je smaže s ním
+        allow delete: if clen() && (resource.data.uid == request.auth.uid || spravce()
+                                    || (exists(poznatekCesta(id))
+                                        && get(poznatekCesta(id)).data.uid == request.auth.uid));
+        // upravit komentář nejde
+      }
+
+      // obrázky jako u Kontaktů (nejvýš 1 MB na dokument); přidat i smazat
+      // smí každý člen – poznatek upravit smí kdokoli
+      match /obrazky/{n} {
+        allow read: if clen();
+        allow create: if clen()
+                         && exists(poznatekCesta(id))
+                         && n.matches('^img_[0-9]{1,16}_[0-9]{1,3}$')
+                         && request.resource.data.keys().hasOnly(['data', 'ms', 'kdo', 'uid'])
+                         && request.resource.data.data is string
+                         && request.resource.data.data.size() <= 1000000
+                         && request.resource.data.get('uid', '') == request.auth.uid;
+        allow delete: if clen();
       }
     }
 
