@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výplaty – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=371">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=371">
+    <link rel="stylesheet" href="assets/css/app.css?v=372">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=372">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -267,11 +267,14 @@
                     a přechází do dalšího měsíce (i přes Nový rok). Když předchozí měsíc spočítaný není, přenos je 0.</li>
                 <li>Otevřený měsíc se při každém zápisu (proplacení, bonus, přepočet) spočítá znovu z výkazů.
                     Uložená čísla vidí člověk ve svém přehledu a Apps Script je zapíše do jeho sešitu.</li>
-                <li><b>Doplacením</b> celé částky (nebo tlačítkem Uzavřít měsíc) se měsíc zamkne – zápisy, částky ani bonusy
-                    toho člověka v tom měsíci pak nezmění nikdo kromě hlavního správce, hlídá to databáze.
-                    Částečná platba měsíc nechá otevřený, pokud ho při zápisu nezamkneš. Odemknout ho může jen hlavní správce.</li>
+                <li><b>Doplacením</b> celé částky (nebo tlačítkem Uzavřít měsíc) se měsíc zamkne – zápisy a částky ve výkazech
+                    toho člověka v tom měsíci pak nezmění nikdo kromě hlavního správce, bonusy a proplacení jen hlavní správce
+                    a kdo je k tomu určený (Nastavení → Potvrzování); hlídá to databáze.
+                    Částečná platba měsíc nechá otevřený, pokud ho při zápisu nezamkneš. Odemknout ho může jen hlavní správce
+                    a kdo je k tomu určený.</li>
                 <li><b>Výzva k faktuře</b> odejde e-mailem z isu@pasport.eu s částkou k výplatě z uloženého měsíce –
-                    proto jen spočítaným měsícům. Štítek „výzva odeslána“ zapíše skript, až e-mail opravdu pošle.</li>
+                    proto jen spočítaným měsícům. Po kliknutí se hned ukáže „výzva zadána“, štítek „výzva odeslána“
+                    zapíše skript, až e-mail opravdu pošle. Kdo ji chce poslat znovu, toho se web zeptá.</li>
             </ul>
         </details>
 
@@ -310,12 +313,12 @@
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=371"></script>
-<script src="assets/js/ui.js?v=371"></script>
-<script src="assets/js/nabidka.js?v=371"></script>
-<script src="assets/js/vykazy.js?v=371"></script>
-<script src="assets/js/vyplaty-akce.js?v=371"></script>
-<script type="module" src="assets/js/store.js?v=371"></script>
+<script src="assets/js/taxonomy.js?v=372"></script>
+<script src="assets/js/ui.js?v=372"></script>
+<script src="assets/js/nabidka.js?v=372"></script>
+<script src="assets/js/vykazy.js?v=372"></script>
+<script src="assets/js/vyplaty-akce.js?v=372"></script>
+<script type="module" src="assets/js/store.js?v=372"></script>
 
 <script>
 (function () {
@@ -355,6 +358,9 @@
     const pripraveno = A.pripraveno;
     const radek = A.radek;
     const kratkyDen = (ms) => { const d = new Date(Number(ms) || 0); return d.getDate() + ". " + (d.getMonth() + 1) + "."; };
+    // výzva k faktuře: `vyzva` zapíše Apps Script po odeslání, `vyzvaKlik` web hned po kliknutí (7. 12. 2026)
+    const vyzvaOdeslana = (d) => !!(d && d.vyzva && d.vyzva.ms);
+    const vyzvaKlik = (d) => !!(d && d.vyzvaKlik && d.vyzvaKlik.ms);
 
     /* Překreslení jen tam, kde se HTML opravdu změnilo (otisk je zprvu
        null – prázdný obsah má taky otisk ""). */
@@ -407,6 +413,11 @@
             s.push('<span class="vystitek vystitek--ok" data-vyzva title="' + esc("Výzva k faktuře odeslána " +
                 kratkeMs(r.d.vyzva.ms) + (r.d.vyzva.kdo ? " · " + r.d.vyzva.kdo : "")) + '">výzva odeslána ' +
                 esc(kratkyDen(r.d.vyzva.ms)) + "</span>");
+        } else if (vyzvaKlik(r.d)) {
+            const k = r.d.vyzvaKlik;
+            s.push('<span class="vystitek" data-vyzva-klik title="' + esc("Výzvu k faktuře zadal(a) " +
+                [k.kdo, kratkeMs(k.ms)].filter(Boolean).join(" · ") + " – čeká na potvrzení, že e-mail odešel") +
+                '">výzva zadána ' + esc(kratkyDen(k.ms)) + "</span>");
         }
         if (!r.uzavreno && r.zaklad.bezSazby) {
             s.push('<span class="vystitek vystitek--warn" title="Zápisy s hodinami, u kterých ještě není sazba ani částka">' +
@@ -470,6 +481,8 @@
             (d.odemknul.kdo ? " – " + d.odemknul.kdo : "")));
         if (d && d.vyzva && d.vyzva.ms) info.push(esc("Výzva k faktuře odeslána " + kratkeMs(d.vyzva.ms) +
             (d.vyzva.komu ? " na " + d.vyzva.komu : "") + (d.vyzva.kdo ? " – " + d.vyzva.kdo : "")));
+        else if (vyzvaKlik(d)) info.push('<span data-vyzva-klik>' + esc("Výzva k faktuře zadána " + kratkeMs(d.vyzvaKlik.ms) +
+            (d.vyzvaKlik.kdo ? " – " + d.vyzvaKlik.kdo : "") + " (čeká na potvrzení, že e-mail odešel)") + "</span>");
         const infoHtml = info.map(t => "<li>" + t + "</li>").join("");
         const akce = akceRadku(r).map(a => A.tlacitko(a, r.u.id)).join("");
         return '<tr class="vyd" data-detail="' + uid + '"><td colspan="' + (SLOUPCE.length + 2) + '">' +
@@ -481,8 +494,9 @@
                 '<div class="vyd__oddil"><b>Výpočet</b><ul class="vyd__info">' + infoHtml + "</ul></div>" +
             "</div>" +
             '<div class="vyd__akce">' + akce +
-                (r.uzavreno && !hlavni()
-                    ? '<span class="vyd__zamek">Měsíc je uzavřený – změnit ho nebo odemknout může jen hlavní správce.</span>' : "") +
+                (r.uzavreno && !A.smiUzavrene()
+                    ? '<span class="vyd__zamek">' + esc("Měsíc je uzavřený – změnit ho nebo odemknout může " + A.KDO_UZAVRENE + ".") +
+                        "</span>" : "") +
             "</div>" +
         "</td></tr>";
     }
@@ -675,30 +689,38 @@
         const d = dokument(uid, mesic);
         const kdoText = jmeno(clovek(uid), uid);
         if (!d) return window.KBUI.toast("Nejdřív spočítej výplatu (Přepočítat) – výzva bere čísla z uloženého měsíce.", "warn");
-        if (d.vyzva && d.vyzva.ms && !(await window.KBUI.potvrd({ nadpis: "Poslat výzvu znovu – " + kdoText + "?",
-            text: "Výzva k faktuře za " + mesicText(mesic) + " už odešla " + kratkeMs(d.vyzva.ms) +
-                (d.vyzva.komu ? " na " + d.vyzva.komu : "") + ". Poslat ji ještě jednou?",
-            ano: "Poslat znovu" }))) return;
+        /* Už ji někdo poslal (skript potvrdil `vyzva`), nebo aspoň klikl (`vyzvaKlik`, zapisuje web
+           hned) → zeptat se (Michal 7. 12. 2026). */
+        if (vyzvaOdeslana(d) || vyzvaKlik(d)) {
+            const text = vyzvaOdeslana(d)
+                ? "Výzvu k faktuře za " + mesicText(mesic) + " už poslal(a) " + (d.vyzva.kdo || "někdo") + " " +
+                    kratkeMs(d.vyzva.ms) + (d.vyzva.komu ? " na " + d.vyzva.komu : "") + "."
+                : "Výzvu k faktuře za " + mesicText(mesic) + " už poslal(a) " + (d.vyzvaKlik.kdo || "někdo") + " " +
+                    kratkeMs(d.vyzvaKlik.ms) + " – odeslání e-mailu ještě není potvrzené.";
+            if (!(await window.KBUI.potvrd({ nadpis: "Poslat výzvu znovu – " + kdoText + "?",
+                text: text + " Opravdu ji poslat znovu?", ano: "Poslat znovu" }))) return;
+        }
         const ok = await window.KB.posliVyzvuFaktury(uid, mesic);
         if (!ok) return window.KBUI.toast("Výzvu se nepodařilo odeslat – zkus to znovu.", "error");
         window.KB.zapisAktivitu("vyplata", "poslal výzvu k faktuře – " + kdoText + ", " + mesicText(mesic));
-        window.KBUI.toast("Výzva k faktuře odeslána – " + kdoText + ". Štítek se ukáže, až ji skript zapíše.");
+        window.KBUI.toast("Výzva k faktuře odeslána – " + kdoText + ". Štítek „výzva odeslána“ se ukáže, až ji skript zapíše.");
     }
 
     async function posliVyzvuVsem() {
         if (bezAdresy() || !pripraveno(mesic)) return;
         const radky = lideMesice(mesic).map(u => radek(u, mesic)).filter(r => !r.nic);
         const jmena = (pole) => pole.map(r => jmeno(clovek(r.u.id), r.u.id)).join(", ");
-        const poslat = radky.filter(r => r.d && !(r.d.vyzva && r.d.vyzva.ms));
-        const uz = radky.filter(r => r.d && r.d.vyzva && r.d.vyzva.ms);
+        // přeskočit i ty, komu ji už někdo jen zadal (vyzvaKlik) – skript ji možná ještě posílá
+        const poslat = radky.filter(r => r.d && !vyzvaOdeslana(r.d) && !vyzvaKlik(r.d));
+        const uz = radky.filter(r => r.d && (vyzvaOdeslana(r.d) || vyzvaKlik(r.d)));
         const bez = radky.filter(r => !r.d);
         if (!poslat.length) {
-            return window.KBUI.toast("Není komu poslat – " + (uz.length ? "výzva už odešla všem spočítaným" : "nikdo z OSVČ nemá spočítaný měsíc") +
+            return window.KBUI.toast("Není komu poslat – " + (uz.length ? "výzva už odešla (nebo je zadaná) všem spočítaným" : "nikdo z OSVČ nemá spočítaný měsíc") +
                 (bez.length ? "; nespočítáno: " + jmena(bez) : "") + ".", "warn");
         }
         const text = "Výzva k faktuře za " + mesicText(mesic) + " odejde: " + jmena(poslat) + " (" +
             V.pocet(poslat.length, ["člověk", "lidé", "lidí"]) + ")." +
-            (uz.length ? " Už odesláno, přeskočí se: " + jmena(uz) + "." : "") +
+            (uz.length ? " Už odesláno / zadáno, přeskočí se: " + jmena(uz) + "." : "") +
             (bez.length ? " Nespočítáno, přeskočí se (nejdřív Přepočítat): " + jmena(bez) + "." : "");
         if (!(await window.KBUI.potvrd({ nadpis: "Poslat výzvu všem OSVČ za " + mesicText(mesic) + "?", text: text,
             ano: "Poslat " + poslat.length + "×" }))) return;

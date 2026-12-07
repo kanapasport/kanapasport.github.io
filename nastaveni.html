@@ -64,7 +64,7 @@
             .hookno { padding: 8px; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/app.css?v=371">
+    <link rel="stylesheet" href="assets/css/app.css?v=372">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -212,6 +212,8 @@
                 nepustí. Hlavní správce smí potvrdit vždycky.
                 <b>Připraveno k odevzdání</b> nic nepotvrzuje – zaškrtnutým vyskočí Quick TO-DO, když někdo
                 označí milník; nikdo zaškrtnutý = hlavní správce a kdo potvrzuje milníky.
+                <b>Uzavřené výplaty a mzdy</b> platí obráceně: nikdo zaškrtnutý = smí jen hlavní správce;
+                zaškrtnout jde jen lidi s financemi.
             </p>
             <p class="tiny" id="potvrzJenHlavni" style="margin:0;line-height:1.6;color:var(--warn)" hidden>
                 Mění jen hlavní správce – tady to jen vidíš.
@@ -252,10 +254,10 @@
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=371"></script>
-<script src="assets/js/ui.js?v=371"></script>
-<script src="assets/js/vykazy.js?v=371"></script>
-<script type="module" src="assets/js/store.js?v=371"></script>
+<script src="assets/js/taxonomy.js?v=372"></script>
+<script src="assets/js/ui.js?v=372"></script>
+<script src="assets/js/vykazy.js?v=372"></script>
+<script type="module" src="assets/js/store.js?v=372"></script>
 
 <script>
 (function () {
@@ -555,10 +557,15 @@
     let potvrzUpravovano = false;
     let potvrzUlozeno = false;
 
-    const manazeriKPotvrzovani = () =>
-        V.lide().filter(u => window.KBUI.canAs(u.role, "vykaz.view"));
+    // druh může chtít jiné právo (uzavřené výplaty: jen lidé s financemi, 7. 12. 2026)
+    const manazeriKPotvrzovani = (klic) =>
+        V.lide().filter(u => window.KBUI.canAs(u.role,
+            (klic && window.KBUI.DRUHY_POTVRZENI[klic].pravo) || "vykaz.view"));
 
     function stavDruhu(zaskrtnuto, klic) {
+        if (window.KBUI.DRUHY_POTVRZENI[klic].jenUrceni) {
+            return zaskrtnuto ? "smí zaškrtnutí a hlavní správce" : "smí jen hlavní správce";
+        }
         if (window.KBUI.DRUHY_POTVRZENI[klic].upozorneni) {
             return zaskrtnuto ? "upozornění dostanou jen zaškrtnutí" : "upozornění dostane hlavní správce a kdo potvrzuje milníky";
         }
@@ -570,10 +577,10 @@
         const hlavni = window.KBUI.isOwner();
         const p = window.KB.potvrzovani;          // null = ještě nedorazilo
         const druhy = window.KBUI.DRUHY_POTVRZENI;
-        const manazeri = manazeriKPotvrzovani();
         let urceno = 0;
 
         $("potvrzovani").innerHTML = Object.keys(druhy).map(klic => {
+            const manazeri = manazeriKPotvrzovani(klic);
             const zaskrtnuti = window.KBUI.potvrzovateleUid(klic);
             if (zaskrtnuti.length) urceno++;
             const navic = zaskrtnuti.filter(uid => !manazeri.some(u => u.id === uid));
@@ -581,7 +588,8 @@
                 const zap = zaskrtnuti.indexOf(uid) !== -1;
                 return '<label class="potvrz__clovek' + (zap ? " potvrz__clovek--zap" : "") +
                         (pryc ? " potvrz__clovek--pryc" : "") + '"' +
-                        (pryc ? ' title="Už není manažer – zaškrtnutí nic nedělá, odškrtni ho"' : "") + ">" +
+                        (pryc ? ' title="' + (druhy[klic].pravo === "finance.view" ? "Už nemá finance" : "Už není manažer") +
+                            ' – zaškrtnutí nic nedělá, odškrtni ho"' : "") + ">" +
                     '<input type="checkbox" data-potvrz-druh="' + esc(klic) + '" data-potvrz-uid="' + esc(uid) + '"' +
                         (zap ? " checked" : "") + (hlavni ? "" : " disabled") + ">" +
                     "<span>" + esc(jmeno) + "</span></label>";

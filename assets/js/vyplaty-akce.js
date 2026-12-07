@@ -41,6 +41,9 @@
     A.TYP_KRATCE = { zamestnanec: "HPP", dpp: "DPP", dpc: "DPČ", osvc: "OSVČ", student: "Student" };
     A.finance = () => window.KBUI.can("finance.view");
     A.hlavni = () => window.KBUI.isOwner();
+    /** Uzavřený měsíc (změna, odemknutí): hlavní správce a určení v Nastavení → Potvrzování (7. 12. 2026). */
+    A.smiUzavrene = () => window.KBUI.smimUzavreneVyplaty();
+    A.KDO_UZAVRENE = "jen hlavní správce a kdo je k tomu určený (Nastavení → Potvrzování)";
     A.kdo = () => window.KB_USER || "";
     A.typ = (u) => window.KBUI.typUvazku(u);
     A.pracuji = () => pracuji;
@@ -188,11 +191,11 @@
         return pole;
     }
 
-    /** Uloží měsíc v transakci; uzavřený měsíc mezitím = nic (jen hlavní správce smí dál). */
+    /** Uloží měsíc v transakci; uzavřený měsíc mezitím = nic (dál smí jen hlavní správce a určení). */
     async function zapisMesic(u, m, zmena, prenos) {
         let uzavrenyMezitim = false;
         const ulozeno = await window.KB.ulozVyplatu(u.id, m, (stary) => {
-            if (stary && stary.uzavreno && !A.hlavni() && !zmena.odemknout) { uzavrenyMezitim = true; return null; }
+            if (stary && stary.uzavreno && !A.smiUzavrene() && !zmena.odemknout) { uzavrenyMezitim = true; return null; }
             return novaPole(u, m, stary, zmena, prenos);
         });
         if (uzavrenyMezitim) throw Object.assign(new Error("uzavřeno"), { code: "uzavreno" });
@@ -227,14 +230,14 @@
             if (dalsi > strop) return;
             const d = A.dokument(u.id, dalsi);
             if (!d || stejne(d.prenos, zbyva)) return;
-            if (d.uzavreno && !A.hlavni()) {
+            if (d.uzavreno && !A.smiUzavrene()) {
                 window.KBUI.toast("Přenos do " + A.mesicText(dalsi) + " se nezměnil – ten měsíc je uzavřený. " +
-                    "Srovná ho hlavní správce (Přepočítat).", "warn");
+                    "Srovná ho hlavní správce nebo kdo je k tomu určený (Přepočítat).", "warn");
                 return;
             }
             const prenos = zbyva;
             const ulozeno = await window.KB.ulozVyplatu(u.id, dalsi, (stary) => {
-                if (!stary || (stary.uzavreno && !A.hlavni())) return null;
+                if (!stary || (stary.uzavreno && !A.smiUzavrene())) return null;
                 const s = V.vyplataSoucty(stary.typ === "zamestnanec" ? { prace: stary.mzda } : stary,
                     prenos, stary.bonusy, stary.proplaceno);
                 return { prenos: s.prenos, kVyplate: s.kVyplate, zbyva: s.zbyva };
@@ -265,7 +268,7 @@
         } catch (err) {
             console.error(err);
             window.KBUI.toast(err && err.code === "uzavreno"
-                ? "Měsíc je mezitím uzavřený – změnit ho může jen hlavní správce."
+                ? "Měsíc je mezitím uzavřený – změnit ho může " + A.KDO_UZAVRENE + "."
                 : err && err.code === "permission-denied"
                     ? "Databáze změnu odmítla – měsíc je uzavřený, nebo na to nemáš právo."
                     : "Uložení se nepovedlo – zkus to znovu.", "error");
@@ -293,7 +296,7 @@
     /** Tlačítka v detailu i položky nabídky. volby.mzdove = výpis pro mzdovou (Mzda…, Poznámka pro účetní). */
     A.akceRadku = (r, volby) => {
         const v = volby || {};
-        const smiPsat = A.finance() && (!r.uzavreno || A.hlavni());
+        const smiPsat = A.finance() && (!r.uzavreno || A.smiUzavrene());
         return [
             { akce: "proplaceno", text: v.mzdove ? "Zaplaceno…" : "Proplaceno…", povoleno: smiPsat, ikona: "platba",
                 title: "Zapsat výplatu (i částečnou) – doplacením se měsíc uzavře" },
@@ -302,7 +305,7 @@
                 ? { akce: "mzda", text: "Mzda…", povoleno: A.finance(), ikona: "upravit", title: "Mzda s historií od měsíce" } : null,
             v.mzdove ? { akce: "poznamka", text: "Poznámka pro účetní…", povoleno: smiPsat, ikona: "zprava" } : null,
             r.uzavreno
-                ? (A.hlavni() ? { akce: "odemknout", text: "Odemknout měsíc", povoleno: true, ikona: "vratit", nebezpeci: true } : null)
+                ? (A.smiUzavrene() ? { akce: "odemknout", text: "Odemknout měsíc", povoleno: true, ikona: "vratit", nebezpeci: true } : null)
                 : { akce: "uzavrit", text: "Uzavřít měsíc", povoleno: A.finance(), ikona: "hotovo" },
             { akce: "prepocitat", text: "Přepočítat", povoleno: smiPsat, ikona: "historie",
                 title: "Spočítat znovu z výkazů a uložit" }
@@ -320,13 +323,14 @@
         if (["proplaceno", "bonus", "mzda", "poznamka"].indexOf(druh) !== -1) { otevriOkno(druh, uid, m); return true; }
         if (druh === "uzavrit") {
             if (!(await window.KBUI.potvrd({ nadpis: "Uzavřít měsíc – " + kdoText + "?",
-                text: "Měsíc se spočítá z výkazů a zamkne. Zápisy, částky a bonusy toho měsíce pak změní a odemkne jen hlavní správce.",
+                text: "Měsíc se spočítá z výkazů a zamkne. Bonusy a proplacení pak změní a měsíc odemkne " + A.KDO_UZAVRENE +
+                    "; zápisy a částky ve výkazech toho měsíce jen hlavní správce.",
                 ano: "Uzavřít měsíc" }))) return true;
             await A.provedAkci(uid, m, { uzavrit: true }, "Měsíc je uzavřený.", "uzavřel měsíc výplaty");
             return true;
         }
         if (druh === "odemknout") {
-            if (!A.hlavni()) return true;
+            if (!A.smiUzavrene()) return true;
             if (!(await window.KBUI.potvrd({ nadpis: "Odemknout měsíc – " + kdoText + "?",
                 text: "Zápisy, částky a bonusy toho měsíce půjde zase měnit. Zapíše se, kdo a kdy odemknul.",
                 ano: "Odemknout měsíc", nebezpecne: true }))) return true;
@@ -454,12 +458,13 @@
         $("oUzavrit").checked = true;                 // předvyplněno celé zbývá = doplacení
         delete $("oUzavrit").dataset.rucne;
         $("oZamek").textContent = druh === "proplaceno"
-            ? (r.uzavreno ? "Měsíc je uzavřený – zápis jde jen hlavnímu správci." :
-                "Doplacením celé částky se měsíc uzavře: zápisy, částky a bonusy toho měsíce pak změní jen hlavní správce. " +
+            ? (r.uzavreno ? "Měsíc je uzavřený – zapsat do něj může " + A.KDO_UZAVRENE + "." :
+                "Doplacením celé částky se měsíc uzavře: bonusy a proplacení pak změní " + A.KDO_UZAVRENE +
+                ", zápisy a částky ve výkazech jen hlavní správce. " +
                 "Částečná platba měsíc nechá otevřený (zaškrtnutím ho zamkneš i tak).")
-            : druh === "bonus" ? (r.uzavreno ? "Měsíc je uzavřený – bonus přidá jen hlavní správce." : "Bonus se přičte k nároku měsíce.")
+            : druh === "bonus" ? (r.uzavreno ? "Měsíc je uzavřený – bonus přidá " + A.KDO_UZAVRENE + "." : "Bonus se přičte k nároku měsíce.")
             : druh === "mzda" ? "Stejný měsíc „od“ přepíše dřívější zápis. Otevřený měsíc se hned přepočítá."
-            : (r.uzavreno ? "Měsíc je uzavřený – poznámku změní jen hlavní správce." : "");
+            : (r.uzavreno ? "Měsíc je uzavřený – poznámku změní " + A.KDO_UZAVRENE + "." : "");
         $("oChyba").hidden = true;
         $("oUlozit").textContent = ULOZIT[druh];
         $("vyOkno").hidden = false;

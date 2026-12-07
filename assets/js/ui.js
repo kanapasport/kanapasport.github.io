@@ -1055,7 +1055,13 @@
         zpetne:        { nazev: "Zpětný zápis",  popis: "povolení zápisu do uzavřeného týdne" },
         // jen upozornění, nic se nepotvrzuje (KB.oznacPripraveno, Michal 12. 11. 2026)
         pripraveno:    { nazev: "Připraveno k odevzdání (milníky)",
-                         popis: "komu vyskočí upozornění, když někdo označí milník", upozorneni: true }
+                         popis: "komu vyskočí upozornění, když někdo označí milník", upozorneni: true },
+        /* Jiná logika (Michal 7. 12. 2026): prázdný seznam = JEN hlavní správce
+           (ne kdokoli z manažerů); k zaškrtnutí jen lidé s financemi. Hlídá
+           i databáze (firestore.rules, smiUzavreneVyplaty). */
+        vyplaty:       { nazev: "Uzavřené výplaty a mzdy",
+                         popis: "změnit, odemknout nebo smazat uzavřený měsíc ve Výplatách a mzdách",
+                         jenUrceni: true, pravo: "finance.view" }
     };
 
     /** UID určených k druhu, jak leží v databázi; [] = nikdo určený není. */
@@ -1073,6 +1079,16 @@
         if (!lide.length) return true;
         const uid = (window.KB && window.KB.currentUid) ? window.KB.currentUid() : "";
         return !!uid && lide.indexOf(uid) !== -1;
+    };
+
+    /** Smí přihlášený změnit, odemknout nebo smazat uzavřený měsíc výplaty / mzdy?
+        Hlavní správce vždy; jinak finance a zaškrtnutí u druhu „vyplaty“.
+        Dokud nastavení nedorazilo (nebo je seznam prázdný), jen hlavní správce. */
+    UI.smimUzavreneVyplaty = () => {
+        if (UI.isOwner()) return true;
+        if (!UI.can("finance.view")) return false;
+        const uid = (window.KB && window.KB.currentUid) ? window.KB.currentUid() : "";
+        return !!uid && UI.potvrzovateleUid("vyplaty").indexOf(uid) !== -1;
     };
 
     /** Jména určených k druhu (pro „Potvrzuje: …"); [] = nikdo určený není. */
@@ -6985,11 +7001,14 @@
            překreslí přes kb-role – posluchače mají všechny. Výchozí otisk =
            stav bez dokumentu (manažer smí všechno), takže prázdné nastavení
            nic nepřekresluje. Zaměstnance se tlačítka netýkají. */
+        // druh jenUrceni (uzavřené výplaty): bez dokumentu smí jen hlavní správce
         const otiskPotvrzovani = () => Object.keys(UI.DRUHY_POTVRZENI).map(druh =>
-            UI.smimPotvrdit(druh) ? "1" : "0:" + UI.potvrzovatele(druh).join(",")).join("|");
-        let posledniOtisk = Object.keys(UI.DRUHY_POTVRZENI).map(() => "1").join("|");
+            UI.DRUHY_POTVRZENI[druh].jenUrceni ? (UI.smimUzavreneVyplaty() ? "1" : "0")
+                : UI.smimPotvrdit(druh) ? "1" : "0:" + UI.potvrzovatele(druh).join(",")).join("|");
+        let posledniOtisk = Object.keys(UI.DRUHY_POTVRZENI).map(druh =>
+            UI.DRUHY_POTVRZENI[druh].jenUrceni ? "0" : "1").join("|");
         window.KB.on("potvrzovani", () => {
-            if (!UI.can("vykaz.view")) return;
+            if (!UI.can("vykaz.view") && !UI.can("finance.view")) return;
             const otisk = otiskPotvrzovani();
             if (otisk === posledniOtisk) return;
             posledniOtisk = otisk;

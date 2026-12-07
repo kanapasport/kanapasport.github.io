@@ -5721,7 +5721,8 @@ KB.zamitniDovolenou = async (id, duvod) => {
    s ostatními společnými odběry po přihlášení (sledujPotvrzovani). */
 /* POTVRZOVANI-STORE-ZACATEK */
 // pripraveno = komu přijde upozornění „milník připravený k odevzdání" (nic se tím nepotvrzuje)
-KB.DRUHY_POTVRZENI = ["nepritomnosti", "ukoly", "milniky", "zpetne", "pripraveno"];
+// vyplaty = kdo smí změnit, odemknout a smazat UZAVŘENÝ měsíc výplaty / mzdy; prázdné = jen hlavní správce (7. 12. 2026)
+KB.DRUHY_POTVRZENI = ["nepritomnosti", "ukoly", "milniky", "zpetne", "pripraveno", "vyplaty"];
 /** null = dokument ještě nedorazil (platí dřívější stav). */
 KB.potvrzovani = null;
 
@@ -7289,7 +7290,8 @@ KB.ulozZustatek = async (uid, data) => {
          uzavreno: { ms, kdo } | null, odemknul: { ms, kdo } | null,
          spocitanoMs, spocitalKdo,
          poznamkaUcetni,     // text pro mzdovou účetní ≤ 300 (všichni, 12. 11. 2026)
-         vyzva: { ms, kdo, komu, predmet } }   // výzva OSVČ k faktuře – píše jen Apps Script
+         vyzva: { ms, kdo, komu, predmet },    // výzva OSVČ k faktuře – píše jen Apps Script
+         vyzvaKlik: { ms, kdo, uid } }         // kliknutí na výzvu – píše web hned (7. 12. 2026)
 
      Zaměstnanec (HPP, 12. 11. 2026): typ "zamestnanec", navíc mzda (Kč z historie
      private/mzdy/lide k měsíci) a mzdaOd; narok = mzda + bonusCelkem; prace, obedy,
@@ -7298,9 +7300,10 @@ KB.ulozZustatek = async (uid, data) => {
    Počítá stránka vyplaty.html (V.vyplataMesice ve vykazy.js). Čte finance
    (hlavní správce, majitel, asistentka), vlastník svoje (dotaz uid == já)
    a rozesílací účet; píše jen finance. Uzavřený měsíc (`uzavreno`) smí
-   měnit a odemknout jen hlavní správce – a dokud je uzavřený, nikdo jiný
-   nezmění ani zápisy a částky toho člověka v tom měsíci (firestore.rules,
-   mesicOtevreny). */
+   měnit a odemknout jen hlavní správce a kdo je určený v Nastavení →
+   Potvrzování (druh `vyplaty`, 7. 12. 2026) – a dokud je uzavřený, nikdo kromě
+   hlavního správce nezmění ani zápisy a částky toho člověka v tom měsíci
+   (firestore.rules, mesicOtevreny). */
 
 const vyplatyCol = () => collection(db, "artifacts", APP_ID, "private", "vyplaty", "mesice");
 const vyplataDoc = (id) => doc(db, "artifacts", APP_ID, "private", "vyplaty", "mesice", id);
@@ -7396,12 +7399,19 @@ KB.ohlasVyplatu = async (zprava) => {
  * (akce "vyzvaFaktura"; text z ciselniky/nastaveni.vyzvaFaktura, data z dokumentu
  * výplaty) a výsledek dopíše do dokumentu výplaty jako `vyzva: { ms, kdo, komu,
  * predmet }`. Odpověď se nečte. Vrací false, když nebylo kam poslat.
+ * Hned při odeslání zapíše web do dokumentu značku `vyzvaKlik: { ms, kdo, uid }`
+ * (Michal 7. 12. 2026) – druhý člověk z financí tak ví, že výzva už jde, i než
+ * skript dopíše `vyzva`. Když se značka nezapíše, výzva odejde i tak.
  */
 KB.posliVyzvuFaktury = async (uid, mesic) => {
     try {
         uid = String(uid || "");
         mesic = String(mesic || "");
         if (!KB.gsyncUrl || !uid || uid.indexOf("/") !== -1 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mesic)) return false;
+        try {
+            await updateDoc(vyplataDoc(uid + "_" + mesic), { vyzvaKlik: { ms: Date.now(),
+                kdo: String(window.KB_USER || "").slice(0, 120), uid: auth.currentUser.uid } });
+        } catch (err) { console.warn("Značka výzvy k faktuře se nezapsala:", err && err.code ? err.code : err); }
         await poOdeslani();
         let token = "";
         try { token = await auth.currentUser.getIdToken(); } catch (err) { /* bez tokenu skript výzvu neodešle */ }

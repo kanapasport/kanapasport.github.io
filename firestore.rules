@@ -439,37 +439,66 @@ service cloud.firestore {
        že `uid` a `mesic` sedí s id dokumentu, hlídá zápis, takže id
        dokumentu vždycky začíná uid vlastníka + „_“. Píše jen finance.
        Uzavřený měsíc (`uzavreno` != null) smí měnit – a tím odemknout –
-       jen hlavní správce; mazat taky jen on. Zachytávací pravidlo pro
-       `private` sem manažera nepouští. Žádné get() navíc (jen záznam
-       přihlášeného v users). */
+       a mazat jen hlavní správce a kdo je k tomu určený (smiUzavreneVyplaty).
+       Zachytávací pravidlo pro `private` sem manažera nepouští. Get() navíc
+       jen u uzavřeného měsíce a u mazání (nastavení potvrzování). */
     function vyplataTvar(id) {
       return request.resource.data.get('uid', '') is string
         && request.resource.data.get('mesic', '') is string
         && request.resource.data.mesic.matches('[0-9]{4}-[0-9]{2}')
         && id == request.resource.data.uid + '_' + request.resource.data.mesic;
     }
+    /* UZAVŘENÉ VÝPLATY A MZDY (Michal 7. 12. 2026): kromě hlavního správce
+       smí uzavřený měsíc změnit, odemknout a smazat i ten, koho hlavní správce
+       zaškrtne v Nastavení → Potvrzování u druhu `vyplaty` – a jen když má
+       finance. Na rozdíl od ostatních druhů prázdný seznam = jen hlavní správce. */
+    function smiUzavreneVyplaty() {
+      return hlavniSpravce()
+        || (finance() && urceni('vyplaty') is list && request.auth.uid in urceni('vyplaty'));
+    }
+    /* Značka kliknutí na výzvu k faktuře (Michal 7. 12. 2026): web ji zapíše
+       hned při odeslání, ať druhý člověk ví, že výzva už jde (pole `vyzva`
+       dopíše až Apps Script). Jen { ms, kdo, uid } pod vlastním uid, čas
+       nanejvýš 10 minut starý (a ne z budoucnosti – casOk). */
+    function vyzvaKlikOk() {
+      return request.resource.data.get('vyzvaKlik', null) is map
+        && request.resource.data.vyzvaKlik.keys().hasOnly(['ms', 'kdo', 'uid'])
+        && casOk(request.resource.data.vyzvaKlik.get('ms', null))
+        && request.resource.data.vyzvaKlik.ms >= request.time.toMillis() - 600000
+        && request.resource.data.vyzvaKlik.get('kdo', null) is string
+        && request.resource.data.vyzvaKlik.kdo.size() <= 120
+        && request.resource.data.vyzvaKlik.get('uid', '') == request.auth.uid;
+    }
     match /artifacts/firemni-kb-app/private/vyplaty/mesice/{id} {
       allow read: if finance() || rozesilac()
                      || (clen() && resource.data.uid == request.auth.uid);
-      allow create: if finance() && vyplataTvar(id);
+      allow create: if finance() && vyplataTvar(id)
+                       && (!('vyzvaKlik' in request.resource.data) || vyzvaKlikOk());
       allow update: if (finance() && vyplataTvar(id)
                        && request.resource.data.uid == resource.data.uid
                        && request.resource.data.mesic == resource.data.mesic
-                       && (resource.data.get('uzavreno', null) == null || hlavniSpravce()))
+                       && (!('vyzvaKlik' in request.resource.data.diff(resource.data).affectedKeys())
+                           || vyzvaKlikOk())
+                       && (resource.data.get('uzavreno', null) == null || smiUzavreneVyplaty()))
+                    // značku kliknutí na výzvu smí finance i v uzavřeném měsíci – nic jiného (7. 12. 2026)
+                    || (finance() && request.resource.data.diff(resource.data).affectedKeys()
+                        .hasOnly(['vyzvaKlik', 'updatedMs', 'updatedBy'])
+                        && vyzvaKlikOk())
                     // rozesílací účet zapíše jen odeslanou výzvu OSVČ k faktuře (12. 11. 2026)
                     || (rozesilac() && request.resource.data.diff(resource.data).affectedKeys()
                         .hasOnly(['vyzva', 'updatedMs', 'updatedBy']));
-      allow delete: if hlavniSpravce();
+      allow delete: if smiUzavreneVyplaty();
     }
 
     /* --- mzdy zaměstnanců – Michal 12. 11. 2026 (Iris) ------------------
        private/mzdy/lide/{uid}: { historie: [{ od, kc, ms, kdo }], updated* }
        (tvar ve store.js u KB.ulozMzdu). Čte a píše jen finance, maže hlavní
-       správce; vlastník svoji mzdu na webu nevidí (jako sazby). Zachytávací
+       správce a kdo je určený u uzavřených výplat (smiUzavreneVyplaty,
+       7. 12. 2026); vlastník svoji mzdu na webu nevidí (jako sazby). Zachytávací
        pravidlo pro `private` sem manažera nepouští (`mzdy` je tam vyjmutá). */
     match /artifacts/firemni-kb-app/private/mzdy/lide/{uid} {
       allow read, create, update: if finance();
-      allow delete: if hlavniSpravce();
+      allow delete: if smiUzavreneVyplaty();
     }
 
     /* --- uzávěrka měsíce – Michal 12. 11. 2026 (Iris) ---------------------
