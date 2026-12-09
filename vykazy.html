@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výkazy práce – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=372">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=372">
+    <link rel="stylesheet" href="assets/css/app.css?v=373">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=373">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -641,11 +641,11 @@
 </div>
 
 
-<script src="assets/js/taxonomy.js?v=372"></script>
-<script src="assets/js/ui.js?v=372"></script>
-<script src="assets/js/nabidka.js?v=372"></script>
-<script src="assets/js/vykazy.js?v=372"></script>
-<script type="module" src="assets/js/store.js?v=372"></script>
+<script src="assets/js/taxonomy.js?v=373"></script>
+<script src="assets/js/ui.js?v=373"></script>
+<script src="assets/js/nabidka.js?v=373"></script>
+<script src="assets/js/vykazy.js?v=373"></script>
+<script type="module" src="assets/js/store.js?v=373"></script>
 
 <script>
 (function () {
@@ -898,8 +898,9 @@
            se stovkou úkolů se jinak nedá trefit ten pravý. */
         const m = misto || {};
         /* Úkol, který budovu/patro/technologii neurčuje, se nabízí
-           u každé – jinak by po vyplnění technologie z nabídky zmizel. */
-        const sedi = (u) => (!m.budova || !u.budova || u.budova === m.budova) &&
+           u každé – jinak by po vyplnění technologie z nabídky zmizel.
+           Budov může zápis mít víc („A, B") – sedí úkol kterékoli z nich. */
+        const sedi = (u) => (!m.budova || !u.budova || V.casti(m.budova).indexOf(u.budova) !== -1) &&
                             (!m.patro || !u.patro || u.patro === m.patro) &&
                             (!m.technologie || !u.technologie ||
                              u.technologie === m.technologie);
@@ -1108,6 +1109,14 @@
                     pole.insertAdjacentHTML("beforeend",
                         '<option value="' + esc(hodnota) + '">' + esc(hodnota) + "</option>");
                 }
+                /* Budova úkolu už vybraná v další roletce? Vymění se s první,
+                   ať člověku nezmizí budova, kterou měl vybranou předtím. */
+                if (klic === "budova") {
+                    OSY.budova.pole.slice(1).forEach(dalsi => {
+                        const sel = box.querySelector('[data-f="' + dalsi + '"]');
+                        if (sel && sel.value === hodnota) sel.value = pole.value;
+                    });
+                }
                 pole.value = hodnota;
                 pole.disabled = true;
                 pole.title = "Určuje vybraný úkol";
@@ -1128,7 +1137,7 @@
         const select = box.querySelector('[data-f="ukolId"]');
         if (!select || select.disabled) return;
         const misto = {
-            budova: (box.querySelector('[data-f="budova"]') || {}).value || "",
+            budova: ctiOsu(box, "budova").hodnoty.join(", "),
             patro: (box.querySelector('[data-f="patro"]') || {}).value || "",
             technologie: (box.querySelector('[data-f="technologie"]') || {}).value || ""
         };
@@ -1193,6 +1202,25 @@
         return seznam;
     }
 
+    /* Budovy do roletky – stejná pojistka: co zápis nese, v nabídce zůstane. */
+    function budovyProjektu(zakazka, vybrana) {
+        const seznam = mistoProjektu(zakazka).budovy;
+        return vybrana && seznam.indexOf(vybrana) === -1 ? seznam.concat([vybrana]) : seznam;
+    }
+
+    /**
+     * Kolik roletek budovy ukázat: u projektu se dvěma a více budovami jich
+     * je tolik, kolik má budov (nejvýš tři) – zápis pak jde na víc budov
+     * stejně jako na víc pater. Jednoduchý projekt a projekt s jednou budovou
+     * mají jednu roletku jako dřív (0 = jedna obyčejná roletka). Zápis, který
+     * víc budov už nese, je ukáže všechny, i když je číselník mezitím ubral.
+     */
+    function roletekBudov(zakazka, d) {
+        if (jeJednoduchy(zakazka)) return 0;
+        const n = Math.max(mistoProjektu(zakazka).budovy.length, V.casti(d && d.budova).length);
+        return n >= 2 ? Math.min(n, OSY.budova.pole.length) : 0;
+    }
+
     /* Druhy vypracování do roletky – stejná písnička jako technologie:
        projekt si může ve Správě nadefinovat vlastní seznam (budgetCiselnik
        […].cinnosti), firemní číselník slouží jen projektům bez vlastního. */
@@ -1238,7 +1266,9 @@
             "</span>";
         }
         return '<span data-misto style="display:contents">' +
-            (misto.budovy.length
+            (roletekBudov(zakazka, d)
+                ? vicHtml("budova", zakazka, d)
+                : misto.budovy.length
                 ? '<div><label class="label">Budova</label>' +
                     '<select class="field" data-f="budova">' +
                     V.options(misto.budovy, (d && d.budova) || "", "— nezadáno —") + "</select></div>"
@@ -1265,6 +1295,18 @@
        Úkol určí PRVNÍ hodnotu a zamkne ji; zbytek si člověk přidá tlačítkem. */
 
     const OSY = {
+        /* Budovy jen u projektu se dvěma a více budovami (roletekBudov) –
+           kdo za den obejde dvě budovy, nemá to psát na dva zápisy.
+           Rovný díl se ukládá jako prázdný `podilBudov` (ctiPolozku). */
+        budova: {
+            pole: ["budova", "budova2", "budova3"],
+            podil: "podilBudov",
+            popis: "Budova",
+            pridej: "+ další budova",
+            titulek: "Práce na víc budovách za jeden den",
+            moznosti: (zakazka, hodnota) => budovyProjektu(zakazka, hodnota),
+            radku: (zakazka, d) => roletekBudov(zakazka, d)
+        },
         patro: {
             /* Čtyři patra za den se u velkých budov stanou (Michal 4. 9. 2026);
                technologie zůstávají tři, víc jich na jeden zápis nepadne. */
@@ -1301,6 +1343,8 @@
 
     function vicHtml(druh, zakazka, d) {
         const osa = OSY[druh];
+        // budov se nabízí jen tolik roletek, kolik jich projekt má
+        const pole = osa.radku ? osa.pole.slice(0, osa.radku(zakazka, d)) : osa.pole;
         // hodnota je v zápisu uložená spojená v prvním poli („1PP, 2PP")
         const casti = V.casti(d && d[osa.pole[0]]);
         const podily = V.podily(d && d[osa.podil], Math.max(1, casti.length));
@@ -1324,10 +1368,10 @@
 
         return '<div><label class="label">' + osa.popis + "</label>" +
             '<div class="vicpole" data-vic="' + druh + '">' +
-                osa.pole.map((klic, i) =>
+                pole.map((klic, i) =>
                     radek(klic, casti[i] || "", i, i > 0 && !casti[i])).join("") +
                 '<button type="button" class="linkbtn vicpole__pridej" data-vic-pridej="' + druh + '"' +
-                    (casti.length >= osa.pole.length ? " hidden" : "") +
+                    (casti.length >= pole.length ? " hidden" : "") +
                     ' title="' + osa.titulek + '">' + osa.pridej + "</button>" +
                 '<input type="hidden" data-f="' + osa.podil + '" value="' + podily.join(",") + '">' +
             "</div></div>";
@@ -1414,8 +1458,8 @@
     function prestavPatra(box) {
         if (!box.querySelector('[data-vic="patro"]')) return;
         const zakazka = zakazkaZaznamu(box);
-        const budovaPole = box.querySelector('[data-f="budova"]');
-        const budova = budovaPole ? budovaPole.value : "";
+        // všechny vybrané budovy („A, B") – patro stačí v jedné z nich
+        const budova = ctiOsu(box, "budova").hodnoty.join(", ");
         const misto = mistoProjektu(zakazka);
         OSY.patro.pole.forEach(klic => {
             const sel = box.querySelector('[data-f="' + klic + '"]');
@@ -1856,6 +1900,11 @@
            jen jedna a podíl vyjde na sto procent. */
         const patra = ctiOsu(box, "patro");
         const techy = ctiOsu(box, "technologie");
+        /* Budovy stejně, jen rovný díl se ukládá prázdný: nový klíč
+           `podilBudov` tak nese jen zápis, který ho opravdu potřebuje. */
+        const budovy = ctiOsu(box, "budova");
+        const podilBudov = budovy.podily.join(",") ===
+            V.podilyRovnym(Math.max(1, budovy.hodnoty.length)).join(",") ? "" : budovy.podily.join(",");
 
         const popisPole = box.querySelector('[data-f="nazev"]');
 
@@ -1871,7 +1920,8 @@
             datum: val("datum"),
             datumDo: val("datumDo"),
             ukolId: val("ukolId"),
-            budova: val("budova"),
+            budova: budovy.hodnoty.join(", "),
+            podilBudov: podilBudov,
             patro: patra.hodnoty.join(", "),
             podilPatra: patra.podily.join(","),
             od: val("od"),
@@ -2409,7 +2459,7 @@
         p.rezie = jeRezie(p.zakazka);
         if (!p.rezie) return p;
         p.cinnost = ""; p.technologie = ""; p.podilTech = ""; p.ukolId = "";
-        p.budova = ""; p.patro = ""; p.podilPatra = "";
+        p.budova = ""; p.podilBudov = ""; p.patro = ""; p.podilPatra = "";
         p.firma = p.firma || REZIE_FIRMA;
         p.nazev = p.nazev || p.zakazka;
         return p;
@@ -3422,7 +3472,8 @@
         return {
             ukolId: z.ukolId || "", cinnost: z.cinnost || "",
             technologie: z.technologie || "", podilTech: z.podilTech || "",
-            budova: z.budova || "", patro: z.patro || "", podilPatra: z.podilPatra || "",
+            budova: z.budova || "", podilBudov: z.podilBudov || "",
+            patro: z.patro || "", podilPatra: z.podilPatra || "",
             datum: den, od: z.od || "", do: z.do || "", hodiny: Number(z.hodiny) || 0,
             pauza: Number(z.pauza) || 0, obed: z.obed === true, km: Number(z.km) || 0,
             nazev: "", sazba: V.sazbaProZapis(uid, zakazka) || vychoziSazba,
@@ -4705,6 +4756,14 @@
             "</td>";
         }
 
+        /* Bublina s budovou: u víc budov i s podílem („A 60 % · B 40 %"). */
+        function budovaTitulek(z) {
+            const casti = V.casti(z.budova);
+            if (casti.length < 2) return z.budova || "";
+            const podily = V.podily(z.podilBudov, casti.length);
+            return casti.map((b, i) => b + " " + podily[i] + " %").join(" · ");
+        }
+
         function ukolNazev(z) {
             if (!z.ukolId) return "";
             const u = (window.KB.ukoly || []).find(x => x.id === z.ukolId);
@@ -4735,7 +4794,7 @@
                     (z.projekt ? '<span class="vyk__pozn">' + esc(z.projekt) + "</span>" : "") + "</td>" +
                 (z.firma ? '<td data-l="Firma">' + esc(z.firma) + "</td>" : "<td></td>") +
                 (z.cinnost ? '<td data-l="Druh">' + esc(z.cinnost) + "</td>" : "<td></td>") +
-                osaBunka(z.patro, z.podilPatra, z.budova, "Patro") +
+                osaBunka(z.patro, z.podilPatra, budovaTitulek(z), "Patro") +
                 osaBunka(z.technologie, z.podilTech, V.techLabel(z.technologie), "Tech.") +
                 '<td data-l="Čas">' + esc(z.od || z.do ? (z.od || "") + "–" + (z.do || "") : "bez času") +
                     (navic.length ? '<span class="vyk__pozn">' + esc(navic.join(" · ")) + "</span>" : "") + "</td>" +
@@ -5363,8 +5422,9 @@
             predvyplnMisto(box);
         }
         // budova/patro/technologie zužují nabídku úkolů
-        if (event.target.dataset.f === "budova") prestavPatra(box);
-        if (["budova", "patro", "technologie"].indexOf(event.target.dataset.f) !== -1) {
+        const budovaZmena = OSY.budova.pole.indexOf(event.target.dataset.f) !== -1;
+        if (budovaZmena) prestavPatra(box);
+        if (budovaZmena || ["patro", "technologie"].indexOf(event.target.dataset.f) !== -1) {
             prefiltrujUkoly(box);
         }
         /* Přibylo nebo ubylo patro (technologie)? Procenta podílů se musí

@@ -1146,11 +1146,13 @@
      * třeba { "Datový sál": ["G62"] }. Patro, které v mapě není, platí ve
      * všech budovách – starší projekty se tím nijak nemění
      * (Michal 14. 9. 2026).
+     * Zápis výkazu může mít budov víc („A, B") – patro pak patří, když je
+     * aspoň v jedné z nich.
      */
     V.patroVBudove = (patraBudov, budova, patro) => {
         const kde = (patraBudov || {})[patro];
         if (!Array.isArray(kde) || !kde.length || !budova) return true;
-        return kde.indexOf(budova) !== -1;
+        return V.casti(budova).some(b => kde.indexOf(b) !== -1);
     };
 
     /**
@@ -1817,20 +1819,38 @@
      *
      * Co zápis nemá vlastní, doplní úkol – starší zápisy patro ani
      * technologii nenesou a bez toho by z matice plnění vypadly.
+     *
+     * Budov může být víc („A, B" + `podilBudov`, prázdný = rovným dílem).
+     * Dvojice budova × patro, která podle `patraBudov` neexistuje (patro
+     * jen v jedné budově), se vynechá a její díl dostanou budovy, kde patro
+     * je – součet dílů zápisu zůstává 1. Když patro není v žádné z vybraných
+     * budov, dělí se podle podílů budov, jako by bylo všude.
+     * `patraBudov` je nepovinné: bez něj se vezme z číselníku projektu
+     * zápisu (KB.budgetCiselnik). Zápis s jednou budovou dá totéž co dřív.
      */
-    V.rozpadZapisu = (z, ukol) => {
+    V.rozpadZapisu = (z, ukol, patraBudov) => {
         const patra = V.casti(z.patro);
         const techy = V.casti(z.technologie);
+        const budovy = V.casti(z.budova);
         const p = patra.length ? patra : [(ukol && ukol.patro) || ""];
         const t = techy.length ? techy : [(ukol && ukol.technologie) || ""];
+        const b = budovy.length ? budovy : [(ukol && ukol.budova) || ""];
         const pp = V.podily(z.podilPatra, p.length);
         const tp = V.podily(z.podilTech, t.length);
-        const budova = z.budova || (ukol && ukol.budova) || "";
+        const bp = V.podily(z.podilBudov, b.length);
+        const mapa = patraBudov || (b.length > 1
+            ? ((((window.KB && window.KB.budgetCiselnik) || {})[z.zakazka || z.projekt || ""] || {}).patraBudov || {})
+            : {});
         const out = [];
-        p.forEach((patro, i) => t.forEach((tech, j) => {
-            out.push({ budova: budova, patro: patro, tech: tech,
-                       dil: (pp[i] / 100) * (tp[j] / 100) });
-        }));
+        p.forEach((patro, i) => {
+            const kde = b.map((budova, k) => k).filter(k => V.patroVBudove(mapa, b[k], patro));
+            const vBudovach = kde.length ? kde : b.map((budova, k) => k);
+            const vaha = vBudovach.reduce((x, k) => x + bp[k], 0);
+            t.forEach((tech, j) => vBudovach.forEach(k => {
+                out.push({ budova: b[k], patro: patro, tech: tech,
+                           dil: (pp[i] / 100) * (tp[j] / 100) * (bp[k] / vaha) });
+            }));
+        });
         return out;
     };
 
@@ -1842,6 +1862,8 @@
     V.rozpadProjektu = (nazev) => {
         const ukoly = new Map();
         (window.KB.ukoly || []).forEach(u => ukoly.set(u.id, u));
+        // patro jen v některé budově – zápis na víc budov se dělí jen tam, kde patro je
+        const patraBudov = ((window.KB.budgetCiselnik || {})[nazev] || {}).patraBudov || {};
         const bunky = new Map(), patra = new Map(), techy = new Map();
         let celkem = 0, hodinCelkem = 0;
 
@@ -1857,7 +1879,7 @@
             const castka = Number(z.castka) || 0;
             const hodiny = Number(z.hodiny) || 0;
             celkem += castka; hodinCelkem += hodiny;
-            V.rozpadZapisu(z, ukoly.get(z.ukolId)).forEach(d => {
+            V.rozpadZapisu(z, ukoly.get(z.ukolId), patraBudov).forEach(d => {
                 pricti(bunky, d.budova + "|" + d.patro + "|" + d.tech,
                        castka * d.dil, hodiny * d.dil);
                 pricti(patra, d.budova + "|" + d.patro, castka * d.dil, hodiny * d.dil);

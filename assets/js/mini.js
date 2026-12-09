@@ -205,6 +205,8 @@
                 technologie: u.technologie || (z && z.technologie) || "",
                 podilTech: u.technologie ? "" : ((z && z.podilTech) || ""),
                 budova: u.budova || (z && z.budova) || "",
+                // víc budov („A, B") jen ze zápisu – podíl jde s nimi
+                podilBudov: u.budova ? "" : ((z && z.podilBudov) || ""),
                 patro: u.patro || (z && z.patro) || "",
                 podilPatra: u.patro ? "" : ((z && z.podilPatra) || "")
             };
@@ -223,7 +225,8 @@
                 zakazka: z.zakazka || "", ukolId: "",
                 cinnost: z.cinnost || "",
                 technologie: z.technologie || "", podilTech: z.podilTech || "",
-                budova: z.budova || "", patro: z.patro || "", podilPatra: z.podilPatra || "",
+                budova: z.budova || "", podilBudov: z.podilBudov || "",
+                patro: z.patro || "", podilPatra: z.podilPatra || "",
                 firma: z.firma || ""
             };
             return {
@@ -324,6 +327,8 @@
             podilTech: rezie ? "" : podily(d.podilTech, d.technologie),
             ukolId: rezie ? "" : d.ukolId,
             budova: rezie ? "" : d.budova,
+            // rovný díl budov je prázdný – stejně jako ve výkazech (ctiPolozku)
+            podilBudov: rezie ? "" : (d.podilBudov || ""),
             patro: rezie ? "" : d.patro,
             podilPatra: rezie ? "" : podily(d.podilPatra, d.patro),
             od: z.od,

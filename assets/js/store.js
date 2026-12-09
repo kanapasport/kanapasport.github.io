@@ -3843,9 +3843,10 @@ KB.spocitejHodiny = (od, doKdy, pauzaMin) => {
     return delka <= 0 ? 0 : Math.round((delka / 60) * 100) / 100;
 };
 
-/** Odpracovaný čas – tenhle dokument smí zapsat i vlastník zápisu. */
-function zaznamPayload(data) {
-    return {
+/** Odpracovaný čas – tenhle dokument smí zapsat i vlastník zápisu.
+    `puvodni` = upravovaný zápis (kvůli `podilBudov`, viz konec). */
+function zaznamPayload(data, puvodni) {
+    const out = {
         uid:      data.uid || "",
         osoba:    data.osoba || "",
         datum:    data.datum || "",
@@ -3905,6 +3906,15 @@ function zaznamPayload(data) {
         updatedMs: Date.now(),
         updatedBy: window.KB_USER || ""
     };
+    /* Budov může být víc („A, B" v `budova`) a k nim podíl („60,40"); rovný
+       díl je prázdný. Klíč `podilBudov` jde jen když je co uložit, nebo když
+       ho upravovaný zápis už nese (pak i prázdný, ať starý podíl nezůstane) –
+       zápis s jednou budovou nebo dvěma napůl tak projde i pravidly databáze,
+       která `podilBudov` ještě neznají (9. 12. 2026). */
+    if (data.podilBudov || (puvodni && puvodni.podilBudov !== undefined)) {
+        out.podilBudov = data.podilBudov || "";
+    }
+    return out;
 }
 
 /* ------------------------------------------- zápis do Google Sheets ---
@@ -4050,7 +4060,7 @@ KB.saveVykaz = async (id, data) => {
     if (authReady) await authReady;
     requireDb();
 
-    const zaznam = zaznamPayload(data);
+    const zaznam = zaznamPayload(data, (KB.vykazy || []).find(v => v.id === id));
     const sazba = Math.max(0, Number(data.sazba) || 0);
     const castky = KB.spocitejCastky(zaznam, sazba);
 
@@ -4095,7 +4105,8 @@ KB.saveMujVykaz = async (id, data) => {
     requireDb();
     const uid = KB.currentUid();
     if (!uid) throw new Error("Není kdo zapisuje.");
-    const zaznam = zaznamPayload(Object.assign({}, data, { uid: uid }));
+    const zaznam = zaznamPayload(Object.assign({}, data, { uid: uid }),
+        (KB.vykazy || []).find(v => v.id === id));
     KB.zapisAktivitu("vykaz", "uložil výkaz " + (zaznam.datum || "") +
         " – " + (zaznam.zakazka || ""));
     await setDoc(vykazDoc(id), zaznam, { merge: true });
