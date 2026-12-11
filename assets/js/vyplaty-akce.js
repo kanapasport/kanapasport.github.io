@@ -163,7 +163,9 @@
      * Nová pole dokumentu měsíce. Otevřený měsíc (a výslovný přepočet) se
      * počítá znovu z výkazů, uzavřený drží uložený základ. Přenos se bere ze
      * `zbyva` předchozího měsíce (předaný `prenos` má přednost – řetěz).
-     * zmena: { bonus, proplaceno, zamknout, uzavrit, odemknout, prepocet, poznamkaUcetni, mzda: {kc, od} }
+     * zmena: { bonus, bonusUprav: {i, ms, kc, poznamka}, bonusSmaz: {i, ms}, proplaceno, zamknout, uzavrit,
+     *          odemknout, prepocet, poznamkaUcetni, mzda: {kc, od} }
+     * Upravený bonus si nechává, kdo a kdy ho zapsal (`kdo`, `ms`), a dostane `upravil`, `upravenoMs`.
      */
     function novaPole(u, m, stary, zmena, prenos) {
         const ted = Date.now();
@@ -175,6 +177,11 @@
                 skoleniPlacene: stary.skoleniPlacene }
             : zam ? null : V.vyplataZVykazu(window.KB.vykazy || [], u.id, m);
         const bonusy = ((stary && stary.bonusy) || []).concat(zmena.bonus ? [zmena.bonus] : []);
+        if (zmena.bonusSmaz) bonusy.splice(zmena.bonusSmaz.i, 1);
+        if (zmena.bonusUprav) {
+            bonusy[zmena.bonusUprav.i] = Object.assign({}, bonusy[zmena.bonusUprav.i],
+                { kc: zmena.bonusUprav.kc, poznamka: zmena.bonusUprav.poznamka, upravil: A.kdo(), upravenoMs: ted });
+        }
         const proplaceno = ((stary && stary.proplaceno) || []).concat(zmena.proplaceno ? [zmena.proplaceno] : []);
         const p = prenos !== undefined ? prenos : V.vyplataPrenos(A.dokumenty(), u.id, m).prenos;
         // mzda: uzavřený měsíc drží uloženou, čerstvě změněná má přednost před KB.mzdy (odběr ještě nedoběhl)
@@ -193,12 +200,17 @@
 
     /** Uloží měsíc v transakci; uzavřený měsíc mezitím = nic (dál smí jen hlavní správce a určení). */
     async function zapisMesic(u, m, zmena, prenos) {
-        let uzavrenyMezitim = false;
+        let uzavrenyMezitim = false, bonusJinde = false;
+        // upravovaný / mazaný bonus se pozná podle pořadí a času zápisu – když ho mezitím změnil někdo jiný, nic se nezapíše
+        const cil = zmena.bonusUprav || zmena.bonusSmaz;
         const ulozeno = await window.KB.ulozVyplatu(u.id, m, (stary) => {
             if (stary && stary.uzavreno && !A.smiUzavrene() && !zmena.odemknout) { uzavrenyMezitim = true; return null; }
+            bonusJinde = !!cil && !(stary && (stary.bonusy || [])[cil.i] && stary.bonusy[cil.i].ms === cil.ms);
+            if (bonusJinde) return null;
             return novaPole(u, m, stary, zmena, prenos);
         });
         if (uzavrenyMezitim) throw Object.assign(new Error("uzavřeno"), { code: "uzavreno" });
+        if (bonusJinde) throw Object.assign(new Error("bonus se změnil"), { code: "bonus-jinde" });
         return ulozeno;
     }
 
@@ -266,9 +278,12 @@
             if (hlaska) window.KBUI.toast(typeof hlaska === "function" ? hlaska(ulozeno) : hlaska);
             return true;
         } catch (err) {
-            console.error(err);
+            // bonus změněný mezitím jinde není chyba programu – stačí hláška
+            if (!(err && err.code === "bonus-jinde")) console.error(err);
             window.KBUI.toast(err && err.code === "uzavreno"
                 ? "Měsíc je mezitím uzavřený – změnit ho může " + A.KDO_UZAVRENE + "."
+                : err && err.code === "bonus-jinde"
+                    ? "Bonus mezitím změnil někdo jiný – otevři okno Bonus… znovu."
                 : err && err.code === "permission-denied"
                     ? "Databáze změnu odmítla – měsíc je uzavřený, nebo na to nemáš právo."
                     : "Uložení se nepovedlo – zkus to znovu.", "error");
@@ -300,7 +315,8 @@
         return [
             { akce: "proplaceno", text: v.mzdove ? "Zaplaceno…" : "Proplaceno…", povoleno: smiPsat, ikona: "platba",
                 title: "Zapsat výplatu (i částečnou) – doplacením se měsíc uzavře" },
-            { akce: "bonus", text: "Bonus…", povoleno: smiPsat, ikona: "plus" },
+            { akce: "bonus", text: "Bonus…", povoleno: smiPsat, ikona: "plus",
+                title: "Přidat bonus, zapsaný upravit nebo smazat" },
             v.mzdove && r.typ === "zamestnanec"
                 ? { akce: "mzda", text: "Mzda…", povoleno: A.finance(), ikona: "upravit", title: "Mzda s historií od měsíce" } : null,
             v.mzdove ? { akce: "poznamka", text: "Poznámka pro účetní…", povoleno: smiPsat, ikona: "zprava" } : null,
@@ -384,6 +400,14 @@
             overflow-wrap: anywhere; }
         .vyokno__historie th { font-size: var(--fs-1); font-weight: 800; text-transform: uppercase; color: var(--muted); }
         .vyokno__historie tr.je-platna td { font-weight: 800; }
+        .vyokno__bonusy { display: flex; flex-direction: column; }
+        .vyokno__bonusy > b { font-size: var(--fs-1); font-weight: 800; text-transform: uppercase; color: var(--muted); }
+        .vyokno__bonus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0;
+            border-bottom: 1px solid var(--line-soft); font-size: var(--fs-2); }
+        .vyokno__bonus.je-upravovany { font-weight: 800; }
+        .vyokno__bonus-kc { font-weight: 800; white-space: nowrap; }
+        .vyokno__bonus-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+        .vyokno__bonus-akce { display: flex; gap: 6px; margin-left: auto; }
         @media (max-width: 599.98px) {
             .vyokno { padding: 8px; }
             .vyokno__deska { padding: 14px; }
@@ -427,11 +451,55 @@
             ).join("") + "</tbody></table>";
     }
 
+    /** Zapsané bonusy měsíce v okně Bonus… – každý jde upravit nebo smazat (Michal 11. 12. 2026). */
+    function bonusyOknoHtml() {
+        const b = okno.bonusy;
+        if (!b.length) return "";
+        const tl = (co, i, text) => '<button type="button" class="btn btn--ghost btn--sm" data-bonus-' + co + '="' + i + '">' +
+            esc(text) + "</button>";
+        return '<div class="vyokno__bonusy" id="oBonusy"><b>Zapsané bonusy</b>' + b.map((x, i) => {
+            const upravuji = !!okno.bonus && okno.bonus.i === i;
+            return '<div class="vyokno__bonus' + (upravuji ? " je-upravovany" : "") + '" data-bonus-i="' + i + '">' +
+                '<span class="vyokno__bonus-kc">' + A.kcHtml(x.kc) + "</span>" +
+                '<span class="vyokno__bonus-text">' + esc(x.poznamka || "") + ' <span class="tiny muted">' +
+                    esc([x.kdo, A.kratkeMs(x.ms)].filter(Boolean).join(" · ") +
+                        (x.upravenoMs ? " – upravil " + [x.upravil, A.kratkeMs(x.upravenoMs)].filter(Boolean).join(" · ") : "")) +
+                "</span></span>" +
+                '<span class="vyokno__bonus-akce">' + tl("uprav", i, upravuji ? "Zrušit úpravu" : "Upravit") +
+                    tl("smaz", i, "Smazat") + "</span></div>";
+        }).join("") + "</div>";
+    }
+
+    /** Přepne okno Bonus… mezi přidáním nového (i = null) a úpravou zapsaného bonusu. */
+    function upravBonus(i) {
+        const x = i === null ? null : okno.bonusy[i];
+        okno.bonus = x ? { i: i, ms: x.ms } : null;
+        window.KBUI.nastavPenize($("oKc"), x ? x.kc : "");
+        $("oPozn").value = x ? String(x.poznamka || "") : "";
+        $("oUlozit").textContent = x ? "Uložit úpravu" : ULOZIT.bonus;
+        $("oHistorie").innerHTML = bonusyOknoHtml();
+        $("oChyba").hidden = true;
+        A.pouzijSkryti();
+        $("oKc").focus();
+        $("oKc").select();
+    }
+
+    async function smazBonus(i) {
+        const { uid, mesic: m } = okno;
+        const x = okno.bonusy[i];
+        if (!x || !(await window.KBUI.potvrd({ nadpis: "Smazat bonus?",
+            text: (penizeVidet ? V.kc(x.kc) + " " : "") + (x.poznamka ? "„" + x.poznamka + "“ " : "") + "– " +
+                A.jmeno(A.clovek(uid), uid) + ", " + A.mesicText(m) + ". Nárok měsíce se o bonus sníží; zpátky ho dostaneš jen novým zadáním.",
+            ano: "Smazat bonus", nebezpecne: true }))) return;
+        if (await A.provedAkci(uid, m, { bonusSmaz: { i: i, ms: x.ms } }, "Bonus smazán.", "smazal bonus u výplaty")) zavriOkno();
+    }
+
     function otevriOkno(druh, uid, m) {
         const r = A.radek(nahradnik(uid), m);
         // čerstvý výpočet – otevřený měsíc se při uložení stejně spočítá znovu z výkazů
         const c = r.uzavreno ? r.cisla : r.zivy;
-        okno = { druh: druh, uid: uid, mesic: m, zbyva: Math.max(0, Math.round(c.zbyva)) };
+        okno = { druh: druh, uid: uid, mesic: m, zbyva: Math.max(0, Math.round(c.zbyva)),
+            bonusy: ((r.d && r.d.bonusy) || []).slice(), bonus: null };
         const penize = druh === "proplaceno" || druh === "bonus";
         $("oNadpis").textContent = NADPISY[druh] + A.jmeno(A.clovek(uid), uid) + ", " + A.mesicText(m);
         $("oInfo").innerHTML = druh === "mzda"
@@ -448,8 +516,8 @@
         $("oPoznPole").hidden = !penize;
         $("oTextPole").hidden = druh !== "poznamka";
         $("oUzavritPole").hidden = druh !== "proplaceno" || r.uzavreno;
-        $("oHistorie").hidden = druh !== "mzda";
-        $("oHistorie").innerHTML = druh === "mzda" ? historieHtml(uid, m) : "";
+        $("oHistorie").hidden = druh !== "mzda" && druh !== "bonus";
+        $("oHistorie").innerHTML = druh === "mzda" ? historieHtml(uid, m) : druh === "bonus" ? bonusyOknoHtml() : "";
         $("oOd").value = m;
         $("oDatum").value = V.dnesISO();
         window.KBUI.nastavPenize($("oKc"), druh === "proplaceno" ? okno.zbyva : druh === "mzda" ? r.zivy.mzda : "");
@@ -462,7 +530,8 @@
                 "Doplacením celé částky se měsíc uzavře: bonusy a proplacení pak změní " + A.KDO_UZAVRENE +
                 ", zápisy a částky ve výkazech jen hlavní správce. " +
                 "Částečná platba měsíc nechá otevřený (zaškrtnutím ho zamkneš i tak).")
-            : druh === "bonus" ? (r.uzavreno ? "Měsíc je uzavřený – bonus přidá " + A.KDO_UZAVRENE + "." : "Bonus se přičte k nároku měsíce.")
+            : druh === "bonus" ? (r.uzavreno ? "Měsíc je uzavřený – bonusy mění " + A.KDO_UZAVRENE + "." : "Bonus se přičte k nároku měsíce.") +
+                (okno.bonusy.length ? " Zapsaný bonus jde upravit nebo smazat." : "")
             : druh === "mzda" ? "Stejný měsíc „od“ přepíše dřívější zápis. Otevřený měsíc se hned přepočítá."
             : (r.uzavreno ? "Měsíc je uzavřený – poznámku změní " + A.KDO_UZAVRENE + "." : "");
         $("oChyba").hidden = true;
@@ -528,12 +597,15 @@
             ? { kc: Math.round(kc * 100) / 100, datum: datum, kdo: A.kdo(), poznamka: poznamka, ms: Date.now() }
             : { kc: Math.round(kc * 100) / 100, poznamka: poznamka, kdo: A.kdo(), ms: Date.now() };
         $("oUlozit").disabled = true;
-        ok = await A.provedAkci(uid, m, druh === "proplaceno" ? { proplaceno: polozka, zamknout: zamknout } : { bonus: polozka },
+        const uprava = druh === "bonus" && okno.bonus
+            ? { i: okno.bonus.i, ms: okno.bonus.ms, kc: polozka.kc, poznamka: poznamka } : null;
+        ok = await A.provedAkci(uid, m, druh === "proplaceno" ? { proplaceno: polozka, zamknout: zamknout }
+            : uprava ? { bonusUprav: uprava } : { bonus: polozka },
             druh === "proplaceno"
                 ? (ulozeno) => ulozeno && ulozeno.uzavreno ? "Proplacení zapsáno – měsíc je uzavřený."
                     : "Proplacení zapsáno – zbývá " + V.kc(ulozeno ? ulozeno.zbyva : 0) + ", měsíc zůstává otevřený."
-                : "Bonus přidán.",
-            druh === "proplaceno" ? "zapsal proplacení výplaty" : "přidal bonus k výplatě");
+                : uprava ? "Bonus upraven." : "Bonus přidán.",
+            druh === "proplaceno" ? "zapsal proplacení výplaty" : uprava ? "upravil bonus u výplaty" : "přidal bonus k výplatě");
         $("oUlozit").disabled = false;
         if (ok) zavriOkno();
     }
@@ -555,7 +627,14 @@
 
         $("oZrusit").addEventListener("click", zavriOkno);
         $("oUlozit").addEventListener("click", ulozOkno);
-        el.addEventListener("click", (event) => { if (event.target === el) zavriOkno(); });
+        el.addEventListener("click", (event) => {
+            if (event.target === el) return zavriOkno();
+            const b = event.target.closest("[data-bonus-uprav], [data-bonus-smaz]");
+            if (!b || !okno || pracuji) return;
+            if (b.dataset.bonusSmaz !== undefined) return smazBonus(Number(b.dataset.bonusSmaz));
+            const i = Number(b.dataset.bonusUprav);
+            upravBonus(okno.bonus && okno.bonus.i === i ? null : i);
+        });
         // částečná platba měsíc nezamyká – zaškrtávátko jde se zadanou částkou, dokud na něj člověk nesáhne
         $("oKc").addEventListener("input", () => {
             if (okno && okno.druh === "proplaceno" && !$("oUzavrit").dataset.rucne) {
@@ -570,7 +649,8 @@
             }
         });
         document.addEventListener("keydown", (event) => {
-            if (!okno) return;
+            // potvrzovací okno (Smazat bonus?) má klávesy pro sebe
+            if (!okno || document.querySelector(".kbdlg")) return;
             if (event.key === "Escape") { event.preventDefault(); zavriOkno(); return; }
             if (event.key === "Enter" && event.target.closest && event.target.closest("#vyOkno input")) {
                 event.preventDefault();
