@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výpis pro mzdovou – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=374">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=374">
+    <link rel="stylesheet" href="assets/css/app.css?v=375">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=375">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -55,6 +55,8 @@
             border-bottom: 1px solid var(--line-soft); padding-bottom: 6px; margin-bottom: 6px; }
         .mz-osoba__jmeno { font-size: var(--fs-3); font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
         .mz-osoba__celkem { margin-left: auto; font-size: var(--fs-2); font-weight: 800; white-space: nowrap; }
+        /* obal skupiny štítků v hlavičce karty – štítky se řadí, jako by obal nebyl */
+        .mz-stitky { display: contents; }
 
         /* řádek = popisek vlevo, hodnota vpravo; na telefonu pod sebou */
         .mz-radky { margin: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -99,9 +101,9 @@
 
         /* ------------------------------------------------------- TISK ----
            Jen list: bez pásu, hlavičky webu, ovládání, tlačítek, oken a zámku.
-           Peníze v tisku odkryté (tečky na obrazovce zůstanou). Štítek stavu platby
-           je bez zaškrtnutého „Zaplaceno“ jen pracovní údaj na obrazovce
-           (.mz-jen-obrazovka). Černé písmo na bílém, rámečky šedé. A4 na výšku
+           Peníze v tisku odkryté (tečky na obrazovce zůstanou). Štítky stavu platby
+           a hlídání limitu DPP jsou bez zaškrtnutého „Zaplaceno“ / „Limit DPP
+           a dohoda“ jen pracovní údaj na obrazovce (.mz-jen-obrazovka). Černé písmo na bílém, rámečky šedé. A4 na výšku
            s okrajem (app.css má pro faktury 0). */
         @media print {
             @page { size: A4 portrait; margin: 14mm 14mm 16mm; }
@@ -147,9 +149,11 @@
                 <h2 class="nadpis-stranky">Výpis pro mzdovou účetní</h2>
                 <p class="small muted">
                     Zaměstnanci (HPP), dohodáři a studenti za měsíc. Co se do výpisu vypíše, zaškrtneš
-                    v řádku <b>Ve výpisu zobrazit</b> – v základu přesčas, nepřítomnosti, limit DPP
-                    a poznámky, bez odpracovaných hodin a bez peněz; výběr platí pro obrazovku i PDF
-                    a prohlížeč si ho pamatuje. Tlačítka u člověka zapíšou platbu, bonus, mzdu nebo
+                    v řádku <b>Ve výpisu zobrazit</b> – v základu přesčas, nepřítomnosti a poznámky,
+                    bez odpracovaných hodin, peněz a limitu DPP; výběr platí pro obrazovku i PDF
+                    a prohlížeč si ho pamatuje. Štítky u jména (stav platby, limit DPP, konec dohody)
+                    jsou jen pro nás – do PDF jdou až se zaškrtnutým Zaplaceno nebo Limit DPP a dohoda.
+                    Tlačítka u člověka zapíšou platbu, bonus, mzdu nebo
                     poznámku pro účetní (pravým tlačítkem totéž). Odsud se nic neposílá: Uložit PDF / tisk
                     otevře okno tisku, kde zvolíš <b>Uložit jako PDF</b>.
                     OSVČ jsou ve <a href="vyplaty.html">Výplatách</a>.
@@ -183,12 +187,12 @@
     </div>
 </main>
 
-<script src="assets/js/taxonomy.js?v=374"></script>
-<script src="assets/js/ui.js?v=374"></script>
-<script src="assets/js/nabidka.js?v=374"></script>
-<script src="assets/js/vykazy.js?v=374"></script>
-<script src="assets/js/vyplaty-akce.js?v=374"></script>
-<script type="module" src="assets/js/store.js?v=374"></script>
+<script src="assets/js/taxonomy.js?v=375"></script>
+<script src="assets/js/ui.js?v=375"></script>
+<script src="assets/js/nabidka.js?v=375"></script>
+<script src="assets/js/vykazy.js?v=375"></script>
+<script src="assets/js/vyplaty-akce.js?v=375"></script>
+<script type="module" src="assets/js/store.js?v=375"></script>
 
 <script>
 (function () {
@@ -208,8 +212,9 @@
     const DNI_PRED_KONCEM = 30;          // varování před koncem dohody
 
     /* Co se do výpisu vypisuje (Michal 11. 12. 2026). Platí pro obrazovku i PDF,
-       pamatuje se v prohlížeči. V základu (zaklad: true) bez odpracovaných hodin
-       a bez peněz – mzdová dostane přesčas, nepřítomnosti, limit DPP a poznámky. */
+       pamatuje se v prohlížeči. V základu (zaklad: true) bez odpracovaných hodin,
+       bez peněz a bez limitu DPP („je to jen pro nás“) – mzdová dostane přesčas,
+       nepřítomnosti a poznámky. */
     const ZOBRAZIT = [
         { skupina: "Zaměstnanci", volby: [
             { id: "zamHodiny", text: "Odpracováno" },
@@ -219,18 +224,22 @@
         { skupina: "Dohodáři a studenti", volby: [
             { id: "dohHodiny", text: "Odpracováno" },
             { id: "odmena", text: "Odměna, obědy a cestovné" },
-            { id: "limit", text: "Limit DPP a dohoda", zaklad: true }] },
+            { id: "limit", text: "Limit DPP a dohoda" }] },
         { skupina: "Všichni", volby: [
             { id: "bonusy", text: "Bonusy" },
             { id: "celkem", text: "Celkem" },
             { id: "zaplaceno", text: "Zaplaceno" },
             { id: "poznamka", text: "Poznámka pro účetní", zaklad: true }] }
     ];
-    const ZOBRAZIT_KLIC = "kb-mzdy-vypis-zobrazit";
+    /* „-2“: limit DPP už není v základu – výběr uložený první den (s limitem) se nepřebírá */
+    const ZOBRAZIT_KLIC = "kb-mzdy-vypis-zobrazit-2";
     const zobrazit = {};
     (function nactiZobrazit() {
         let ulozene = {};
-        try { ulozene = JSON.parse(localStorage.getItem(ZOBRAZIT_KLIC) || "{}") || {}; } catch (err) { ulozene = {}; }
+        try {
+            localStorage.removeItem("kb-mzdy-vypis-zobrazit");
+            ulozene = JSON.parse(localStorage.getItem(ZOBRAZIT_KLIC) || "{}") || {};
+        } catch (err) { ulozene = {}; }
         ZOBRAZIT.forEach(s => s.volby.forEach(v => {
             zobrazit[v.id] = typeof ulozene[v.id] === "boolean" ? ulozene[v.id] : !!v.zaklad;
         }));
@@ -244,7 +253,7 @@
     function kresliZobrazit() {
         $("zobrazit").innerHTML = '<div class="mz-zobrazit__hlava"><span class="mz-pruh__nadpis">Ve výpisu zobrazit</span>' +
             '<button type="button" id="btnZobrazitZaklad" class="btn btn--ghost btn--sm" ' +
-                'title="Přesčas, nepřítomnosti, limit DPP a poznámky – bez odpracovaných hodin a bez peněz">Základní výběr</button></div>' +
+                'title="Přesčas, nepřítomnosti a poznámky – bez odpracovaných hodin, peněz a limitu DPP">Základní výběr</button></div>' +
             ZOBRAZIT.map(s => '<div class="mz-zobrazit__skupina"><span class="mz-zobrazit__kdo">' + esc(s.skupina) + "</span>" +
                 s.volby.map(v => '<label><input type="checkbox" data-zobrazit="' + esc(v.id) + '"' +
                     (vid(v.id) ? " checked" : "") + "> " + esc(v.text) + "</label>").join("") + "</div>").join("");
@@ -370,14 +379,18 @@
         (r.uzavreno && !A.smiUzavrene() ? '<span class="tiny muted">' +
             esc("Měsíc je uzavřený – změnit ho může " + A.KDO_UZAVRENE + ".") + "</span>" : "") + "</div>";
 
-    /* Štítek stavu platby („nespočítáno“, „změna ve výkazech“…) je na obrazovce vždy –
-       říká, co je potřeba udělat; do PDF jde jen se zaškrtnutým „Zaplaceno“. */
-    function hlavaOsoby(r, typStitek, stitky) {
+    /* Pracovní štítky u jména jsou na obrazovce vždy: stav platby („nespočítáno“, „změna
+       ve výkazech“…) říká, co je potřeba udělat, hlídání limitu DPP a konce dohody je jen
+       pro nás (Michal 11. 12. 2026). Do PDF jdou až se zaškrtnutým „Zaplaceno“, resp.
+       „Limit DPP a dohoda“. */
+    const stitkyHtml = (html, doPdf) => html
+        ? '<span class="mz-stitky' + (doPdf ? "" : " mz-jen-obrazovka") + '">' + html + "</span>" : "";
+    function hlavaOsoby(r, typStitek, hlidani) {
         return '<div class="mz-osoba__hlava">' +
             '<span class="mz-osoba__jmeno">' + esc(A.jmeno(A.clovek(r.u.id), r.u.id)) + "</span>" +
             typStitek +
-            "<span" + (vid("zaplaceno") ? "" : ' class="mz-jen-obrazovka"') + ">" + stavStitek(r) + "</span>" +
-            stitky +
+            stitkyHtml(stavStitek(r), vid("zaplaceno")) +
+            stitkyHtml(hlidani, vid("limit")) +
             (vid("celkem") ? '<span class="mz-osoba__celkem">Celkem ' + kc(r.cisla.narok) + "</span>" : "") +
         "</div>";
     }
@@ -446,8 +459,10 @@
         let s = ' <span class="vystitek' + (l.hodinyUroven ? " vystitek--" + l.hodinyUroven : "") +
             '" data-dpp-limit="' + esc(l.hodinyUroven || "ok") + '" title="' + esc(title) + '">DPP ' +
             esc(V.cislo(l.hodiny, l.hodiny % 1 ? 1 : 0)) + "/" + esc(V.cislo(l.limitHodin)) + " h</span>";
-        if (l.hranice && vid("odmena")) {
-            s += ' <span class="vystitek' + (l.kcUroven ? " vystitek--" + l.kcUroven : "") + '" data-dpp-kc="' +
+        if (l.hranice) {
+            // procento z odměny: do PDF jen s odměnou (a s limitem – obal v hlavičce karty)
+            s += ' <span class="vystitek' + (l.kcUroven ? " vystitek--" + l.kcUroven : "") +
+                (vid("odmena") ? "" : " mz-jen-obrazovka") + '" data-dpp-kc="' +
                 esc(l.kcUroven || "ok") + '" title="' + esc(title) + '">hranice ' + esc(Math.floor(l.pctKc)) + " %</span>";
         }
         return s;
@@ -474,7 +489,7 @@
             radky.push(radekHtml("Dohoda", esc((kratkyDatum(u.dohodaOd) || "…") + " – " + (kratkyDatum(u.dohodaDo) || "…"))));
         }
         return kartaHtml(r, r.typ, hlavaOsoby(r, '<span class="vystitek">' + esc(A.TYP_KRATCE[r.typ] || r.typ) + "</span> ",
-            vid("limit") ? limitStitky(r) + dohodaStitek(u) : ""), radky.concat(penizeRadky(r), poznamkaRadek(r)));
+            limitStitky(r) + dohodaStitek(u)), radky.concat(penizeRadky(r), poznamkaRadek(r)));
     }
 
     /* ------------------------------------------------------- list ---- */
