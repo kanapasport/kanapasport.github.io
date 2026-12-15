@@ -996,8 +996,8 @@
     /* Výzva OSVČ k faktuře (Michal 12. 11. 2026, Iris). Text upravuje finance
        na webu (ciselniky/nastaveni.vyzvaFaktura), posílá Apps Script (Kod.gs,
        akce vyzvaFaktura) – symboly dosazuje STEJNĚ jako tady: jen čísla bez
-       jednotek (tisíce mezerou, čárka jen u necelých, na 2 místa), {do} = 10. den
-       následujícího měsíce, jméno s „@“ = prázdno. Neznámé symboly zůstanou,
+       jednotek (tisíce mezerou, čárka jen u necelých, na 2 místa), {do} = termín
+       z nastavení (V.vyzvaTermin), jméno s „@“ = prázdno. Neznámé symboly zůstanou,
        chybějící čísla = 0. */
     V.VYZVA_VYCHOZI = {
         predmet: "Faktura za {měsíc} – Pasport Kaňa",
@@ -1005,20 +1005,38 @@
             " a cestovné {obědy+cestovné} Kč; bonus {bonus} Kč).\nPošli prosím fakturu na isu@pasport.eu nejpozději" +
             " do {do}. Podklady k fakturaci najdeš na webu v Moje výplaty.\n\nDíky, ISU - Pasport Kaňa"
     };
+    /* Termín {do} (Michal 15. 12. 2026: „dej to nastavitelné … poslalo se to 14. a je tam 10.“). Nastavení je
+       u textu výzvy: `doDen` = den následujícího měsíce (1–28, výchozí 10), `doMesic` + `doDatum` = jiné datum
+       jen pro výzvy za ten jeden měsíc. STEJNĚ počítá Kod.gs (terminVyzvy_); skript před verzí 2026-12-15a
+       uměl jen 10. den – proto se V.VYZVA_DEN nesmí změnit (web podle něj pozná, kdy se má skriptu zeptat). */
+    V.VYZVA_DEN = 10;
+    const DATUM_ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+    V.vyzvaDen = (sablona) => {
+        const n = Number((sablona || {}).doDen);
+        return Number.isInteger(n) && n >= 1 && n <= 28 ? n : V.VYZVA_DEN;
+    };
+    /** @returns {{iso: string, text: string, rucne: boolean}} termín výzvy za `mesic`; text = „10. 12. 2026“ */
+    V.vyzvaTermin = (sablona, mesic) => {
+        const s = sablona || {};
+        mesic = String(mesic || "");
+        const rucne = String(s.doMesic || "") === mesic && DATUM_ISO.test(String(s.doDatum || ""));
+        const dalsi = V.posunMesic(mesic, 1);
+        const iso = rucne ? String(s.doDatum) : dalsi ? dalsi + "-" + String(V.vyzvaDen(s)).padStart(2, "0") : "";
+        return { iso: iso, text: V.czDatum(iso), rucne: rucne };
+    };
     // „40 125“, „1 234,5“ – tisíce mezerou, desetinná čárka jen když nejsou celé (jako Kod.gs)
     const vyzvaKc = (x) => {
         const c = String(na2(x)).split(".");
         return c[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (c[1] ? "," + c[1] : "");
     };
     /**
-     * @param {Object} sablona { predmet, text } – prázdné pole = výchozí (V.VYZVA_VYCHOZI)
+     * @param {Object} sablona { predmet, text, doDen, doMesic, doDatum } – prázdné pole = výchozí (V.VYZVA_VYCHOZI)
      * @param {Object} data dokument výplaty měsíce (mesic, kVyplate, hodiny, obedy, km, bonusCelkem) + jmeno (křestní)
      * @returns {{predmet: string, text: string}}
      */
     V.vyzvaText = (sablona, data) => {
         const s = sablona || {}, d = data || {};
         const mesic = String(d.mesic || "");
-        const dalsi = V.posunMesic(mesic, 1);
         // místo jména e-mail (nebo nic) = prázdno a „Ahoj {jméno},“ → „Ahoj,“
         const jmeno = String(d.jmeno || "").trim();
         const symboly = {
@@ -1028,7 +1046,7 @@
             "{hodiny}": vyzvaKc(d.hodiny),
             "{obědy+cestovné}": vyzvaKc((Number(d.obedy) || 0) + (Number(d.km) || 0)),
             "{bonus}": vyzvaKc(d.bonusCelkem),
-            "{do}": dalsi ? "10. " + Number(dalsi.slice(5, 7)) + ". " + dalsi.slice(0, 4) : ""
+            "{do}": V.vyzvaTermin(s, mesic).text
         };
         const dosad = (t) => Object.keys(symboly).reduce((a, k) => a.split(k).join(symboly[k]),
             symboly["{jméno}"] ? String(t) : String(t).split(" {jméno}").join(""));

@@ -6924,14 +6924,14 @@ KB.zkouskaNtfyServer = () => zkouskaPresServer("ntfyZkouska");
 
 /* Zkouška přes Apps Script – ntfy i upozornění z webu chodí stejnou cestou.
    Text/plain kvůli tomu, aby prohlížeč neposílal předlet (Apps Script ho neumí). */
-async function zkouskaPresServer(akce) {
+async function zkouskaPresServer(akce, navic) {
     if (authReady) await authReady;
     if (!KB.gsyncUrl) return { ok: false, chyba: "adresa skriptu není nastavená" };
     const token = await auth.currentUser.getIdToken();
     const odp = await fetch(KB.gsyncUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ akce: akce, token: token })
+        body: JSON.stringify(Object.assign({ akce: akce, token: token }, navic || {}))
     });
     return await odp.json();
 }
@@ -7439,13 +7439,29 @@ KB.posliVyzvuFaktury = async (uid, mesic) => {
     }
 };
 
-/** Text výzvy k faktuře (finance) → ciselniky/nastaveni.vyzvaFaktura { predmet, text, updatedMs, updatedBy }. */
+/**
+ * Jaký termín {do} by skript dal do výzvy za měsíc (akce "vyzvaTermin", Kod.gs od 2026-12-15a) –
+ * { ok: true, termin: "RRRR-MM-DD" }. Starší skript akci nezná a vrátí { ok: false }; web se ptá,
+ * jen když je nastavený jiný termín než 10. den (ten umí každá verze). Na rozdíl od výzvy se odpověď čte.
+ */
+KB.vyzvaTerminSkriptu = (mesic) => zkouskaPresServer("vyzvaTermin", { mesic: String(mesic || "") });
+
+/**
+ * Text výzvy k faktuře (finance) → ciselniky/nastaveni.vyzvaFaktura { predmet, text, doDen, doMesic,
+ * doDatum, updatedMs, updatedBy }. Termín {do}: `doDen` = den následujícího měsíce (1–28), `doMesic`
+ * + `doDatum` = jiné datum jen pro výzvy za ten měsíc (obě prázdné = žádné). Počítá V.vyzvaTermin.
+ */
 KB.ulozVyzvuText = async (sablona) => {
     if (authReady) await authReady;
     requireDb();
     if (FINANCE_ROLE.indexOf(mojeRole()) === -1) throw new Error("Text výzvy mění jen finance.");
     const s = sablona || {};
+    const den = Number(s.doDen);
+    const rucne = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(s.doMesic || "")) &&
+        /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(s.doDatum || ""));
     const pole = { predmet: String(s.predmet || "").slice(0, 200), text: String(s.text || "").slice(0, 5000),
+        doDen: Number.isInteger(den) && den >= 1 && den <= 28 ? den : 10,
+        doMesic: rucne ? String(s.doMesic) : "", doDatum: rucne ? String(s.doDatum) : "",
         updatedMs: Date.now(), updatedBy: window.KB_USER || "" };
     await setDoc(vykazyMeta(), { vyzvaFaktura: pole }, { merge: true });
     KB.vyzvaFaktura = pole;

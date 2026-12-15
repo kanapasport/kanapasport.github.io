@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výplaty – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=376">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=376">
+    <link rel="stylesheet" href="assets/css/app.css?v=377">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=377">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -116,6 +116,10 @@
         .vznahled { padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--r); background: var(--bg-soft);
             font-size: var(--fs-2); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
         .vznahled b { display: block; margin-bottom: 6px; }
+        .vztermin { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; align-items: end; }
+        .vztermin__info { margin: 0; font-size: var(--fs-2); line-height: 1.55; }
+        .vztermin__info b { white-space: nowrap; }
+        .vztermin__pozor { color: var(--warn); font-weight: 800; }
 
         /* ================================================== telefon */
         @media (max-width: 599.98px) {
@@ -301,6 +305,13 @@
         <label class="vyokno__pole"><span class="label">Text</span>
             <textarea id="vzText" class="field" rows="9" maxlength="5000"></textarea></label>
         <p id="vzSymboly" class="vzsymboly"></p>
+        <div class="vztermin">
+            <label class="vyokno__pole"><span class="label">Termín {do} – den následujícího měsíce</span>
+                <input type="number" id="vzDen" class="field" min="1" max="28" step="1" inputmode="numeric" autocomplete="off"></label>
+            <label class="vyokno__pole"><span class="label" id="vzDatumPopis">Jiný termín jen pro tento měsíc</span>
+                <input type="date" id="vzDatum" class="field"></label>
+        </div>
+        <p id="vzTermin" class="vztermin__info" aria-live="polite"></p>
         <label class="vyokno__pole"><span class="label">Náhled pro</span>
             <select id="vzKdo" class="field"></select></label>
         <div id="vzNahled" class="vznahled" aria-live="polite"></div>
@@ -308,17 +319,17 @@
         <div class="row row--wrap" style="gap:10px;justify-content:flex-end">
             <button type="button" id="vzVychozi" class="btn btn--ghost">Výchozí text</button>
             <button type="button" id="vzZrusit" class="btn btn--ghost">Zrušit</button>
-            <button type="button" id="vzUlozit" class="btn btn--primary">Uložit text</button>
+            <button type="button" id="vzUlozit" class="btn btn--primary">Uložit</button>
         </div>
     </div>
 </div>
 
-<script src="assets/js/taxonomy.js?v=376"></script>
-<script src="assets/js/ui.js?v=376"></script>
-<script src="assets/js/nabidka.js?v=376"></script>
-<script src="assets/js/vykazy.js?v=376"></script>
-<script src="assets/js/vyplaty-akce.js?v=376"></script>
-<script type="module" src="assets/js/store.js?v=376"></script>
+<script src="assets/js/taxonomy.js?v=377"></script>
+<script src="assets/js/ui.js?v=377"></script>
+<script src="assets/js/nabidka.js?v=377"></script>
+<script src="assets/js/vykazy.js?v=377"></script>
+<script src="assets/js/vyplaty-akce.js?v=377"></script>
+<script type="module" src="assets/js/store.js?v=377"></script>
 
 <script>
 (function () {
@@ -361,6 +372,17 @@
     // výzva k faktuře: `vyzva` zapíše Apps Script po odeslání, `vyzvaKlik` web hned po kliknutí (7. 12. 2026)
     const vyzvaOdeslana = (d) => !!(d && d.vyzva && d.vyzva.ms);
     const vyzvaKlik = (d) => !!(d && d.vyzvaKlik && d.vyzvaKlik.ms);
+    /* Termín {do} (Michal 15. 12. 2026: „poslalo se to 14. a je tam 10.“): nastavuje se v okně textu výzvy; před
+       odesláním i u odeslané výzvy web vždy napíše, jaké datum e-mail nese, a varuje, když už je pryč. */
+    const isoDne = (ms) => { const d = new Date(Number(ms) || 0);
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    /** "" = termín je v pořádku, jinak proč ne („už je pryč“ / „je už dnes“). */
+    const terminPozor = (iso) => !iso || iso > V.dnesISO() ? "" : iso === V.dnesISO() ? "je už dnes" : "už je pryč";
+    /** Termín, který nesl odeslaný e-mail: zapisuje ho skript (`vyzva.termin`, od 2026-12-15a); starší výzvy měly vždy 10. den. */
+    function vyzvaTerminOdeslany(d) {
+        const iso = String(d.vyzva.termin || "") || V.vyzvaTermin(null, d.mesic).iso;
+        return { iso: iso, text: V.czDatum(iso), pozde: !!iso && iso < isoDne(d.vyzva.ms) };
+    }
 
     /* Překreslení jen tam, kde se HTML opravdu změnilo (otisk je zprvu
        null – prázdný obsah má taky otisk ""). */
@@ -410,9 +432,12 @@
     function stitkyJmena(r) {
         const s = ['<span class="vystitek">' + esc(A.TYP_KRATCE[r.typ] || r.typ || "—") + "</span>"];
         if (r.d && r.d.vyzva && r.d.vyzva.ms) {
-            s.push('<span class="vystitek vystitek--ok" data-vyzva title="' + esc("Výzva k faktuře odeslána " +
-                kratkeMs(r.d.vyzva.ms) + (r.d.vyzva.kdo ? " · " + r.d.vyzva.kdo : "")) + '">výzva odeslána ' +
-                esc(kratkyDen(r.d.vyzva.ms)) + "</span>");
+            const tv = vyzvaTerminOdeslany(r.d);
+            s.push('<span class="vystitek ' + (tv.pozde ? "vystitek--warn" : "vystitek--ok") + '" data-vyzva title="' +
+                esc("Výzva k faktuře odeslána " + kratkeMs(r.d.vyzva.ms) + (r.d.vyzva.kdo ? " · " + r.d.vyzva.kdo : "") +
+                    " · v e-mailu termín do " + tv.text + (tv.pozde ? " – v den odeslání už byl pryč" : "")) +
+                '">výzva odeslána ' + esc(kratkyDen(r.d.vyzva.ms)) +
+                (tv.pozde ? esc(" · termín byl " + tv.text.replace(/ \d{4}$/, "")) : "") + "</span>");
         } else if (vyzvaKlik(r.d)) {
             const k = r.d.vyzvaKlik;
             s.push('<span class="vystitek" data-vyzva-klik title="' + esc("Výzvu k faktuře zadal(a) " +
@@ -479,8 +504,13 @@
         if (d && d.uzavreno) info.push(esc("Uzavřeno " + kratkeMs(d.uzavreno.ms) + (d.uzavreno.kdo ? " – " + d.uzavreno.kdo : "")));
         if (d && d.odemknul && d.odemknul.ms) info.push(esc("Odemknuto " + kratkeMs(d.odemknul.ms) +
             (d.odemknul.kdo ? " – " + d.odemknul.kdo : "")));
-        if (d && d.vyzva && d.vyzva.ms) info.push(esc("Výzva k faktuře odeslána " + kratkeMs(d.vyzva.ms) +
-            (d.vyzva.komu ? " na " + d.vyzva.komu : "") + (d.vyzva.kdo ? " – " + d.vyzva.kdo : "")));
+        if (d && d.vyzva && d.vyzva.ms) {
+            const tv = vyzvaTerminOdeslany(d);
+            info.push('<span data-vyzva-info>' + esc("Výzva k faktuře odeslána " + kratkeMs(d.vyzva.ms) +
+                (d.vyzva.komu ? " na " + d.vyzva.komu : "") + (d.vyzva.kdo ? " – " + d.vyzva.kdo : "") +
+                " · v e-mailu termín do " + tv.text) +
+                (tv.pozde ? ' <span class="vztermin__pozor">' + esc("– v den odeslání už byl pryč") + "</span>" : "") + "</span>");
+        }
         else if (vyzvaKlik(d)) info.push('<span data-vyzva-klik>' + esc("Výzva k faktuře zadána " + kratkeMs(d.vyzvaKlik.ms) +
             (d.vyzvaKlik.kdo ? " – " + d.vyzvaKlik.kdo : "") + " (čeká na potvrzení, že e-mail odešel)") + "</span>");
         const infoHtml = info.map(t => "<li>" + t + "</li>").join("");
@@ -684,11 +714,33 @@
         return true;
     }
 
+    /** Věta do dotazů a hlášek: jaký termín e-mail ponese + varování, když už je pryč. */
+    function terminVeta() {
+        const t = V.vyzvaTermin(window.KB.vyzvaFaktura, mesic);
+        const pozor = terminPozor(t.iso);
+        return { t: t, pozor: pozor, veta: "V e-mailu bude termín do " + t.text + "." +
+            (pozor ? " POZOR: ten " + pozor + " (dnes je " + V.czDatum(V.dnesISO()) + ") – změníš ho v „Upravit text výzvy…“." : "") };
+    }
+    /* Jiný termín než 10. den umí skript až od verze 2026-12-15a (starší by do e-mailu dal dál 10. den) → zeptat se
+       ho, co do e-mailu opravdu dá. Když to nesedí nebo neodpoví, výzva se NEPOŠLE. U 10. dne se neptá. */
+    async function skriptUmiTermin(t) {
+        const stary = V.vyzvaTermin(null, mesic);
+        if (t.iso === stary.iso) return true;
+        let odp = null;
+        try { odp = await window.KB.vyzvaTerminSkriptu(mesic); } catch (err) { odp = null; }
+        if (odp && odp.ok && odp.termin === t.iso) return true;
+        window.KBUI.toast("Výzva se NEODESLALA: odesílací skript nepotvrdil nastavený termín do " + t.text + " (do e-mailu by dal " +
+            (odp && odp.ok && odp.termin ? V.czDatum(odp.termin) : stary.text) + "). Nejspíš ještě není nasazená jeho nová verze – " +
+            "do té doby umí jen " + V.VYZVA_DEN + ". den.", "error");
+        return false;
+    }
+
     async function posliVyzvu(uid) {
         if (bezAdresy()) return;
         const d = dokument(uid, mesic);
         const kdoText = jmeno(clovek(uid), uid);
         if (!d) return window.KBUI.toast("Nejdřív spočítej výplatu (Přepočítat) – výzva bere čísla z uloženého měsíce.", "warn");
+        const tv = terminVeta();
         /* Už ji někdo poslal (skript potvrdil `vyzva`), nebo aspoň klikl (`vyzvaKlik`, zapisuje web
            hned) → zeptat se (Michal 7. 12. 2026). */
         if (vyzvaOdeslana(d) || vyzvaKlik(d)) {
@@ -698,12 +750,18 @@
                 : "Výzvu k faktuře za " + mesicText(mesic) + " už poslal(a) " + (d.vyzvaKlik.kdo || "někdo") + " " +
                     kratkeMs(d.vyzvaKlik.ms) + " – odeslání e-mailu ještě není potvrzené.";
             if (!(await window.KBUI.potvrd({ nadpis: "Poslat výzvu znovu – " + kdoText + "?",
-                text: text + " Opravdu ji poslat znovu?", ano: "Poslat znovu" }))) return;
+                text: text + " " + tv.veta + " Opravdu ji poslat znovu?", ano: "Poslat znovu" }))) return;
+        } else if (tv.pozor) {
+            // termín v e-mailu už nedává smysl → zeptat se i u první výzvy
+            if (!(await window.KBUI.potvrd({ nadpis: "Termín v e-mailu " + tv.pozor + " – poslat i tak?",
+                text: "Výzva k faktuře za " + mesicText(mesic) + " – " + kdoText + ". " + tv.veta, ano: "Poslat i tak" }))) return;
         }
+        if (!(await skriptUmiTermin(tv.t))) return;
         const ok = await window.KB.posliVyzvuFaktury(uid, mesic);
         if (!ok) return window.KBUI.toast("Výzvu se nepodařilo odeslat – zkus to znovu.", "error");
         window.KB.zapisAktivitu("vyplata", "poslal výzvu k faktuře – " + kdoText + ", " + mesicText(mesic));
-        window.KBUI.toast("Výzva k faktuře odeslána – " + kdoText + ". Štítek „výzva odeslána“ se ukáže, až ji skript zapíše.");
+        window.KBUI.toast("Výzva k faktuře odeslána – " + kdoText + ", v e-mailu termín do " + tv.t.text +
+            ". Štítek „výzva odeslána“ se ukáže, až ji skript zapíše.");
     }
 
     async function posliVyzvuVsem() {
@@ -722,14 +780,17 @@
             V.pocet(poslat.length, ["člověk", "lidé", "lidí"]) + ")." +
             (uz.length ? " Už odesláno / zadáno, přeskočí se: " + jmena(uz) + "." : "") +
             (bez.length ? " Nespočítáno, přeskočí se (nejdřív Přepočítat): " + jmena(bez) + "." : "");
-        if (!(await window.KBUI.potvrd({ nadpis: "Poslat výzvu všem OSVČ za " + mesicText(mesic) + "?", text: text,
+        const tv = terminVeta();
+        if (!(await window.KBUI.potvrd({ nadpis: "Poslat výzvu všem OSVČ za " + mesicText(mesic) + "?", text: text + " " + tv.veta,
             ano: "Poslat " + poslat.length + "×" }))) return;
+        if (!(await skriptUmiTermin(tv.t))) return;
         let n = 0;
         for (const r of poslat) {
             if (await window.KB.posliVyzvuFaktury(r.u.id, mesic)) n++;
         }
         window.KB.zapisAktivitu("vyplata", "poslal výzvu k faktuře " + V.pocet(n, ["člověku", "lidem", "lidem"]) + " – " + mesicText(mesic));
-        window.KBUI.toast("Výzva odeslána " + V.pocet(n, ["člověku", "lidem", "lidem"]) + " – štítky se ukážou, až je skript zapíše.",
+        window.KBUI.toast("Výzva odeslána " + V.pocet(n, ["člověku", "lidem", "lidem"]) + ", v e-mailu termín do " + tv.t.text +
+            " – štítky se ukážou, až je skript zapíše.",
             n === poslat.length ? undefined : "warn");
     }
 
@@ -740,10 +801,23 @@
         return { predmet: String(s.predmet || "").trim() ? s.predmet : V.VYZVA_VYCHOZI.predmet,
             text: String(s.text || "").trim() ? s.text : V.VYZVA_VYCHOZI.text };
     }
+    /** Nastavení termínu z polí okna. Jiné datum uložené pro JINÝ měsíc se nechává být (okno ukazuje jen vybraný měsíc). */
+    function terminZOkna() {
+        const s = window.KB.vyzvaFaktura || {};
+        const datum = $("vzDatum").value;
+        const jinde = !!String(s.doMesic || "") && s.doMesic !== mesic;
+        return { doDen: Number($("vzDen").value),
+            doMesic: datum ? mesic : jinde ? String(s.doMesic) : "",
+            doDatum: datum || (jinde ? String(s.doDatum || "") : "") };
+    }
     function otevriText() {
         const s = sablona();
         $("vzPredmet").value = s.predmet;
         $("vzText").value = s.text;
+        const ulozena = window.KB.vyzvaFaktura || {};
+        $("vzDen").value = V.vyzvaDen(ulozena);
+        $("vzDatum").value = V.vyzvaTermin(ulozena, mesic).rucne ? ulozena.doDatum : "";
+        $("vzDatumPopis").textContent = "Jiný termín jen pro " + mesicText(mesic);
         $("vzSymboly").innerHTML = "Symboly: " + SYMBOLY.map(x => "<code>" + esc(x) + "</code>").join(" ");
         const lide = lideMesice(mesic).map(u => radek(u, mesic)).filter(r => !r.nic);
         $("vzKdo").innerHTML = lide.length
@@ -758,18 +832,30 @@
         const uid = $("vzKdo").value;
         const u = clovek(uid);
         const c = uid ? radek(u || { id: uid, first: "", last: uid }, mesic).cisla : { mesic: mesic };
-        const v = V.vyzvaText({ predmet: $("vzPredmet").value, text: $("vzText").value },
-            Object.assign({}, c, { mesic: mesic, jmeno: u ? (u.first || V.jmeno(u)) : "Jméno" }));
+        const nastaveni = Object.assign({ predmet: $("vzPredmet").value, text: $("vzText").value }, terminZOkna());
+        const v = V.vyzvaText(nastaveni, Object.assign({}, c, { mesic: mesic, jmeno: u ? (u.first || V.jmeno(u)) : "Jméno" }));
         $("vzNahled").innerHTML = "<b>" + esc(v.predmet) + "</b>" + esc(v.text);
+        // vždy říct, jaké datum e-mail ponese, a varovat, když už je pryč
+        const t = V.vyzvaTermin(nastaveni, mesic);
+        const pozor = terminPozor(t.iso);
+        $("vzTermin").innerHTML = esc("Výzva za " + mesicText(mesic) + " ponese v e-mailu termín do ") + "<b>" + esc(t.text) + "</b>." +
+            (pozor ? ' <span class="vztermin__pozor">' + esc("Ten " + pozor + " – dnes je " + V.czDatum(V.dnesISO()) +
+                ". Nastav jiný termín.") + "</span>" : "");
     }
     async function ulozText() {
         const predmet = $("vzPredmet").value.trim(), text = $("vzText").value.trim();
         if (!predmet || !text) { $("vzChyba").textContent = "Předmět i text musí být vyplněné."; $("vzChyba").hidden = false; return; }
+        const termin = terminZOkna();
+        if (!Number.isInteger(termin.doDen) || termin.doDen < 1 || termin.doDen > 28) {
+            $("vzChyba").textContent = "Den termínu musí být celé číslo od 1 do 28.";
+            $("vzChyba").hidden = false;
+            return;
+        }
         $("vzUlozit").disabled = true;
         try {
-            await window.KB.ulozVyzvuText({ predmet: predmet, text: text });
+            await window.KB.ulozVyzvuText(Object.assign({ predmet: predmet, text: text }, termin));
             $("vzOkno").hidden = true;
-            window.KBUI.toast("Text výzvy uložený.");
+            window.KBUI.toast("Text a termín výzvy uložené.");
         } catch (err) {
             console.error(err);
             $("vzChyba").textContent = "Text se neuložil – zkus to znovu.";
@@ -838,7 +924,7 @@
             $("vzText").value = V.VYZVA_VYCHOZI.text;
             vykresliNahled();
         });
-        ["vzPredmet", "vzText"].forEach(id => $(id).addEventListener("input", vykresliNahled));
+        ["vzPredmet", "vzText", "vzDen", "vzDatum"].forEach(id => $(id).addEventListener("input", vykresliNahled));
         $("vzKdo").addEventListener("change", vykresliNahled);
         $("vzOkno").addEventListener("click", (event) => { if (event.target === $("vzOkno")) $("vzOkno").hidden = true; });
         $("btnTisk").addEventListener("click", () => {

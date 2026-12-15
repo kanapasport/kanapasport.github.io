@@ -163,9 +163,11 @@
      * Nová pole dokumentu měsíce. Otevřený měsíc (a výslovný přepočet) se
      * počítá znovu z výkazů, uzavřený drží uložený základ. Přenos se bere ze
      * `zbyva` předchozího měsíce (předaný `prenos` má přednost – řetěz).
-     * zmena: { bonus, bonusUprav: {i, ms, kc, poznamka}, bonusSmaz: {i, ms}, proplaceno, zamknout, uzavrit,
-     *          odemknout, prepocet, poznamkaUcetni, mzda: {kc, od} }
-     * Upravený bonus si nechává, kdo a kdy ho zapsal (`kdo`, `ms`), a dostane `upravil`, `upravenoMs`.
+     * zmena: { bonus, proplaceno, zamknout, uzavrit, odemknout, prepocet, poznamkaUcetni, mzda: {kc, od},
+     *          uprav: {pole, i, ms, hodnoty}, smaz: {pole, i, ms} }
+     * `uprav` / `smaz` = oprava / smazání jedné zapsané položky seznamu `pole` ("bonusy" nebo "proplaceno").
+     * Upravená položka si nechává, kdo a kdy ji zapsal (`kdo`, `ms`), a dostane `upravil`, `upravenoMs`.
+     * Uzavření měsíce se opravou platby nemění (zůstane uzavřený i otevřený, jak byl).
      */
     function novaPole(u, m, stary, zmena, prenos) {
         const ted = Date.now();
@@ -177,12 +179,13 @@
                 skoleniPlacene: stary.skoleniPlacene }
             : zam ? null : V.vyplataZVykazu(window.KB.vykazy || [], u.id, m);
         const bonusy = ((stary && stary.bonusy) || []).concat(zmena.bonus ? [zmena.bonus] : []);
-        if (zmena.bonusSmaz) bonusy.splice(zmena.bonusSmaz.i, 1);
-        if (zmena.bonusUprav) {
-            bonusy[zmena.bonusUprav.i] = Object.assign({}, bonusy[zmena.bonusUprav.i],
-                { kc: zmena.bonusUprav.kc, poznamka: zmena.bonusUprav.poznamka, upravil: A.kdo(), upravenoMs: ted });
-        }
         const proplaceno = ((stary && stary.proplaceno) || []).concat(zmena.proplaceno ? [zmena.proplaceno] : []);
+        const seznamy = { bonusy: bonusy, proplaceno: proplaceno };
+        if (zmena.smaz) seznamy[zmena.smaz.pole].splice(zmena.smaz.i, 1);
+        if (zmena.uprav) {
+            const sez = seznamy[zmena.uprav.pole];
+            sez[zmena.uprav.i] = Object.assign({}, sez[zmena.uprav.i], zmena.uprav.hodnoty, { upravil: A.kdo(), upravenoMs: ted });
+        }
         const p = prenos !== undefined ? prenos : V.vyplataPrenos(A.dokumenty(), u.id, m).prenos;
         // mzda: uzavřený měsíc drží uloženou, čerstvě změněná má přednost před KB.mzdy (odběr ještě nedoběhl)
         const mzda = zam && zUlozeneho && !zmena.mzda ? { kc: stary.mzda, od: stary.mzdaOd } : zam ? zmena.mzda : null;
@@ -200,17 +203,17 @@
 
     /** Uloží měsíc v transakci; uzavřený měsíc mezitím = nic (dál smí jen hlavní správce a určení). */
     async function zapisMesic(u, m, zmena, prenos) {
-        let uzavrenyMezitim = false, bonusJinde = false;
-        // upravovaný / mazaný bonus se pozná podle pořadí a času zápisu – když ho mezitím změnil někdo jiný, nic se nezapíše
-        const cil = zmena.bonusUprav || zmena.bonusSmaz;
+        let uzavrenyMezitim = false, polozkaJinde = false;
+        // upravovaná / mazaná položka se pozná podle pořadí a času zápisu – když ji mezitím změnil někdo jiný, nic se nezapíše
+        const cil = zmena.uprav || zmena.smaz;
         const ulozeno = await window.KB.ulozVyplatu(u.id, m, (stary) => {
             if (stary && stary.uzavreno && !A.smiUzavrene() && !zmena.odemknout) { uzavrenyMezitim = true; return null; }
-            bonusJinde = !!cil && !(stary && (stary.bonusy || [])[cil.i] && stary.bonusy[cil.i].ms === cil.ms);
-            if (bonusJinde) return null;
+            polozkaJinde = !!cil && !(stary && (stary[cil.pole] || [])[cil.i] && stary[cil.pole][cil.i].ms === cil.ms);
+            if (polozkaJinde) return null;
             return novaPole(u, m, stary, zmena, prenos);
         });
         if (uzavrenyMezitim) throw Object.assign(new Error("uzavřeno"), { code: "uzavreno" });
-        if (bonusJinde) throw Object.assign(new Error("bonus se změnil"), { code: "bonus-jinde" });
+        if (polozkaJinde) throw Object.assign(new Error("položka se změnila"), { code: "polozka-jinde" });
         return ulozeno;
     }
 
@@ -278,12 +281,12 @@
             if (hlaska) window.KBUI.toast(typeof hlaska === "function" ? hlaska(ulozeno) : hlaska);
             return true;
         } catch (err) {
-            // bonus změněný mezitím jinde není chyba programu – stačí hláška
-            if (!(err && err.code === "bonus-jinde")) console.error(err);
+            // položka změněná mezitím jinde není chyba programu – stačí hláška
+            if (!(err && err.code === "polozka-jinde")) console.error(err);
             window.KBUI.toast(err && err.code === "uzavreno"
                 ? "Měsíc je mezitím uzavřený – změnit ho může " + A.KDO_UZAVRENE + "."
-                : err && err.code === "bonus-jinde"
-                    ? "Bonus mezitím změnil někdo jiný – otevři okno Bonus… znovu."
+                : err && err.code === "polozka-jinde"
+                    ? "Položku mezitím změnil někdo jiný – otevři okno znovu."
                 : err && err.code === "permission-denied"
                     ? "Databáze změnu odmítla – měsíc je uzavřený, nebo na to nemáš právo."
                     : "Uložení se nepovedlo – zkus to znovu.", "error");
@@ -314,7 +317,7 @@
         const smiPsat = A.finance() && (!r.uzavreno || A.smiUzavrene());
         return [
             { akce: "proplaceno", text: v.mzdove ? "Zaplaceno…" : "Proplaceno…", povoleno: smiPsat, ikona: "platba",
-                title: "Zapsat výplatu (i částečnou) – doplacením se měsíc uzavře" },
+                title: "Zapsat výplatu (i částečnou) – doplacením se měsíc uzavře; zapsanou platbu jde upravit nebo smazat" },
             { akce: "bonus", text: "Bonus…", povoleno: smiPsat, ikona: "plus",
                 title: "Přidat bonus, zapsaný upravit nebo smazat" },
             v.mzdove && r.typ === "zamestnanec"
@@ -400,14 +403,14 @@
             overflow-wrap: anywhere; }
         .vyokno__historie th { font-size: var(--fs-1); font-weight: 800; text-transform: uppercase; color: var(--muted); }
         .vyokno__historie tr.je-platna td { font-weight: 800; }
-        .vyokno__bonusy { display: flex; flex-direction: column; }
-        .vyokno__bonusy > b { font-size: var(--fs-1); font-weight: 800; text-transform: uppercase; color: var(--muted); }
-        .vyokno__bonus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0;
+        .vyokno__polozky { display: flex; flex-direction: column; }
+        .vyokno__polozky > b { font-size: var(--fs-1); font-weight: 800; text-transform: uppercase; color: var(--muted); }
+        .vyokno__polozka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0;
             border-bottom: 1px solid var(--line-soft); font-size: var(--fs-2); }
-        .vyokno__bonus.je-upravovany { font-weight: 800; }
-        .vyokno__bonus-kc { font-weight: 800; white-space: nowrap; }
-        .vyokno__bonus-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
-        .vyokno__bonus-akce { display: flex; gap: 6px; margin-left: auto; }
+        .vyokno__polozka.je-upravovana { font-weight: 800; }
+        .vyokno__polozka-kc { font-weight: 800; white-space: nowrap; }
+        .vyokno__polozka-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+        .vyokno__polozka-akce { display: flex; gap: 6px; margin-left: auto; }
         @media (max-width: 599.98px) {
             .vyokno { padding: 8px; }
             .vyokno__deska { padding: 14px; }
@@ -451,55 +454,78 @@
             ).join("") + "</tbody></table>";
     }
 
-    /** Zapsané bonusy měsíce v okně Bonus… – každý jde upravit nebo smazat (Michal 11. 12. 2026). */
-    function bonusyOknoHtml() {
-        const b = okno.bonusy;
-        if (!b.length) return "";
-        const tl = (co, i, text) => '<button type="button" class="btn btn--ghost btn--sm" data-bonus-' + co + '="' + i + '">' +
+    /* Zapsané položky měsíce v okně Bonus… a Proplaceno… / Zaplaceno… – každá jde upravit nebo smazat
+       (bonusy Michal 11. 12. 2026, platby 15. 12. 2026: „dej možnost opravit zaplaceno … omylem se tam napsala chyba“). */
+    const POLOZKY = {
+        bonus: { pole: "bonusy", id: "oBonusy", nadpis: "Zapsané bonusy", co: "bonus", koho: "bonus" },
+        proplaceno: { pole: "proplaceno", id: "oPlatby", nadpis: "Zapsané platby", co: "platba", koho: "platbu" }
+    };
+    function polozkyOknoHtml() {
+        const p = POLOZKY[okno.druh];
+        if (!p || !okno.polozky.length) return "";
+        const tl = (co, i, text) => '<button type="button" class="btn btn--ghost btn--sm" data-polozka-' + co + '="' + i + '">' +
             esc(text) + "</button>";
-        return '<div class="vyokno__bonusy" id="oBonusy"><b>Zapsané bonusy</b>' + b.map((x, i) => {
-            const upravuji = !!okno.bonus && okno.bonus.i === i;
-            return '<div class="vyokno__bonus' + (upravuji ? " je-upravovany" : "") + '" data-bonus-i="' + i + '">' +
-                '<span class="vyokno__bonus-kc">' + A.kcHtml(x.kc) + "</span>" +
-                '<span class="vyokno__bonus-text">' + esc(x.poznamka || "") + ' <span class="tiny muted">' +
+        return '<div class="vyokno__polozky" id="' + p.id + '"><b>' + esc(p.nadpis) + "</b>" + okno.polozky.map((x, i) => {
+            const upravuji = !!okno.uprava && okno.uprava.i === i;
+            return '<div class="vyokno__polozka' + (upravuji ? " je-upravovana" : "") + '" data-polozka-i="' + i + '">' +
+                '<span class="vyokno__polozka-kc">' + A.kcHtml(x.kc) + "</span>" +
+                '<span class="vyokno__polozka-text">' + esc([x.datum ? V.czDatum(x.datum) : "", x.poznamka || ""].filter(Boolean).join(" · ")) +
+                    ' <span class="tiny muted">' +
                     esc([x.kdo, A.kratkeMs(x.ms)].filter(Boolean).join(" · ") +
                         (x.upravenoMs ? " – upravil " + [x.upravil, A.kratkeMs(x.upravenoMs)].filter(Boolean).join(" · ") : "")) +
                 "</span></span>" +
-                '<span class="vyokno__bonus-akce">' + tl("uprav", i, upravuji ? "Zrušit úpravu" : "Upravit") +
+                '<span class="vyokno__polozka-akce">' + tl("uprav", i, upravuji ? "Zrušit úpravu" : "Upravit") +
                     tl("smaz", i, "Smazat") + "</span></div>";
         }).join("") + "</div>";
     }
 
-    /** Přepne okno Bonus… mezi přidáním nového (i = null) a úpravou zapsaného bonusu. */
-    function upravBonus(i) {
-        const x = i === null ? null : okno.bonusy[i];
-        okno.bonus = x ? { i: i, ms: x.ms } : null;
-        window.KBUI.nastavPenize($("oKc"), x ? x.kc : "");
+    /** Přepne okno mezi přidáním nové položky (i = null) a úpravou zapsané (bonusu nebo platby). */
+    function upravPolozku(i) {
+        const x = i === null ? null : okno.polozky[i];
+        const platba = okno.druh === "proplaceno";
+        okno.uprava = x ? { i: i, ms: x.ms } : null;
+        window.KBUI.nastavPenize($("oKc"), x ? x.kc : platba ? okno.zbyva : "");
         $("oPozn").value = x ? String(x.poznamka || "") : "";
-        $("oUlozit").textContent = x ? "Uložit úpravu" : ULOZIT.bonus;
-        $("oHistorie").innerHTML = bonusyOknoHtml();
+        if (platba) {
+            $("oDatum").value = x ? String(x.datum || "") : V.dnesISO();
+            // oprava platby uzavření měsíce nemění – zaškrtávátko patří jen k nové platbě
+            $("oUzavritPole").hidden = !!x || okno.uzavreno;
+            if (!x) { $("oUzavrit").checked = true; delete $("oUzavrit").dataset.rucne; }   // zpět k nové platbě = celé zbývá
+        }
+        $("oUlozit").textContent = x ? "Uložit úpravu" : ULOZIT[okno.druh];
+        $("oHistorie").innerHTML = polozkyOknoHtml();
         $("oChyba").hidden = true;
         A.pouzijSkryti();
         $("oKc").focus();
         $("oKc").select();
     }
 
-    async function smazBonus(i) {
-        const { uid, mesic: m } = okno;
-        const x = okno.bonusy[i];
-        if (!x || !(await window.KBUI.potvrd({ nadpis: "Smazat bonus?",
-            text: (penizeVidet ? V.kc(x.kc) + " " : "") + (x.poznamka ? "„" + x.poznamka + "“ " : "") + "– " +
-                A.jmeno(A.clovek(uid), uid) + ", " + A.mesicText(m) + ". Nárok měsíce se o bonus sníží; zpátky ho dostaneš jen novým zadáním.",
-            ano: "Smazat bonus", nebezpecne: true }))) return;
-        if (await A.provedAkci(uid, m, { bonusSmaz: { i: i, ms: x.ms } }, "Bonus smazán.", "smazal bonus u výplaty")) zavriOkno();
+    /** Věta do hlášky po opravě / smazání platby: kolik zbývá a že se uzavření měsíce nezměnilo. */
+    const poPlatbe = (ulozeno) => " – zbývá " + V.kc(ulozeno ? ulozeno.zbyva : 0) +
+        (ulozeno && ulozeno.uzavreno ? ", měsíc zůstává uzavřený (odemkne ho „Odemknout měsíc“)." : ".");
+
+    async function smazPolozku(i) {
+        const { uid, mesic: m, druh } = okno;
+        const p = POLOZKY[druh];
+        const x = okno.polozky[i];
+        const platba = druh === "proplaceno";
+        if (!x || !(await window.KBUI.potvrd({ nadpis: "Smazat " + p.koho + "?",
+            text: [penizeVidet ? V.kc(x.kc) : "", x.datum ? V.czDatum(x.datum) : "", x.poznamka ? "„" + x.poznamka + "“" : ""]
+                    .filter(Boolean).join(" ") + " – " + A.jmeno(A.clovek(uid), uid) + ", " + A.mesicText(m) + ". " +
+                (platba ? "Zbývá k proplacení se o platbu zvýší" + (okno.uzavreno ? ", měsíc zůstane uzavřený" : "")
+                    : "Nárok měsíce se o bonus sníží") + "; zpátky " + (platba ? "ji" : "ho") + " dostaneš jen novým zadáním.",
+            ano: "Smazat " + p.koho, nebezpecne: true }))) return;
+        if (await A.provedAkci(uid, m, { smaz: { pole: p.pole, i: i, ms: x.ms } },
+            platba ? (ulozeno) => "Platba smazána" + poPlatbe(ulozeno) : "Bonus smazán.",
+            "smazal " + p.koho + " u výplaty")) zavriOkno();
     }
 
     function otevriOkno(druh, uid, m) {
         const r = A.radek(nahradnik(uid), m);
         // čerstvý výpočet – otevřený měsíc se při uložení stejně spočítá znovu z výkazů
         const c = r.uzavreno ? r.cisla : r.zivy;
-        okno = { druh: druh, uid: uid, mesic: m, zbyva: Math.max(0, Math.round(c.zbyva)),
-            bonusy: ((r.d && r.d.bonusy) || []).slice(), bonus: null };
+        okno = { druh: druh, uid: uid, mesic: m, zbyva: Math.max(0, Math.round(c.zbyva)), uzavreno: !!r.uzavreno,
+            polozky: (POLOZKY[druh] && r.d && r.d[POLOZKY[druh].pole] || []).slice(), uprava: null };
         const penize = druh === "proplaceno" || druh === "bonus";
         $("oNadpis").textContent = NADPISY[druh] + A.jmeno(A.clovek(uid), uid) + ", " + A.mesicText(m);
         $("oInfo").innerHTML = druh === "mzda"
@@ -516,8 +542,8 @@
         $("oPoznPole").hidden = !penize;
         $("oTextPole").hidden = druh !== "poznamka";
         $("oUzavritPole").hidden = druh !== "proplaceno" || r.uzavreno;
-        $("oHistorie").hidden = druh !== "mzda" && druh !== "bonus";
-        $("oHistorie").innerHTML = druh === "mzda" ? historieHtml(uid, m) : druh === "bonus" ? bonusyOknoHtml() : "";
+        $("oHistorie").hidden = druh === "poznamka";
+        $("oHistorie").innerHTML = druh === "mzda" ? historieHtml(uid, m) : polozkyOknoHtml();
         $("oOd").value = m;
         $("oDatum").value = V.dnesISO();
         window.KBUI.nastavPenize($("oKc"), druh === "proplaceno" ? okno.zbyva : druh === "mzda" ? r.zivy.mzda : "");
@@ -529,9 +555,10 @@
             ? (r.uzavreno ? "Měsíc je uzavřený – zapsat do něj může " + A.KDO_UZAVRENE + "." :
                 "Doplacením celé částky se měsíc uzavře: bonusy a proplacení pak změní " + A.KDO_UZAVRENE +
                 ", zápisy a částky ve výkazech jen hlavní správce. " +
-                "Částečná platba měsíc nechá otevřený (zaškrtnutím ho zamkneš i tak).")
+                "Částečná platba měsíc nechá otevřený (zaškrtnutím ho zamkneš i tak).") +
+                (okno.polozky.length ? " Zapsanou platbu jde upravit nebo smazat." : "")
             : druh === "bonus" ? (r.uzavreno ? "Měsíc je uzavřený – bonusy mění " + A.KDO_UZAVRENE + "." : "Bonus se přičte k nároku měsíce.") +
-                (okno.bonusy.length ? " Zapsaný bonus jde upravit nebo smazat." : "")
+                (okno.polozky.length ? " Zapsaný bonus jde upravit nebo smazat." : "")
             : druh === "mzda" ? "Stejný měsíc „od“ přepíše dřívější zápis. Otevřený měsíc se hned přepočítá."
             : (r.uzavreno ? "Měsíc je uzavřený – poznámku změní " + A.KDO_UZAVRENE + "." : "");
         $("oChyba").hidden = true;
@@ -597,15 +624,17 @@
             ? { kc: Math.round(kc * 100) / 100, datum: datum, kdo: A.kdo(), poznamka: poznamka, ms: Date.now() }
             : { kc: Math.round(kc * 100) / 100, poznamka: poznamka, kdo: A.kdo(), ms: Date.now() };
         $("oUlozit").disabled = true;
-        const uprava = druh === "bonus" && okno.bonus
-            ? { i: okno.bonus.i, ms: okno.bonus.ms, kc: polozka.kc, poznamka: poznamka } : null;
-        ok = await A.provedAkci(uid, m, druh === "proplaceno" ? { proplaceno: polozka, zamknout: zamknout }
-            : uprava ? { bonusUprav: uprava } : { bonus: polozka },
-            druh === "proplaceno"
-                ? (ulozeno) => ulozeno && ulozeno.uzavreno ? "Proplacení zapsáno – měsíc je uzavřený."
-                    : "Proplacení zapsáno – zbývá " + V.kc(ulozeno ? ulozeno.zbyva : 0) + ", měsíc zůstává otevřený."
-                : uprava ? "Bonus upraven." : "Bonus přidán.",
-            druh === "proplaceno" ? "zapsal proplacení výplaty" : uprava ? "upravil bonus u výplaty" : "přidal bonus k výplatě");
+        const platba = druh === "proplaceno";
+        // oprava zapsané položky: mění se jen částka, poznámka (a u platby datum) – kdo a kdy ji zapsal, zůstává
+        const uprava = okno.uprava ? { pole: POLOZKY[druh].pole, i: okno.uprava.i, ms: okno.uprava.ms,
+            hodnoty: platba ? { kc: polozka.kc, datum: datum, poznamka: poznamka } : { kc: polozka.kc, poznamka: poznamka } } : null;
+        ok = await A.provedAkci(uid, m, uprava ? { uprav: uprava } : platba ? { proplaceno: polozka, zamknout: zamknout } : { bonus: polozka },
+            uprava ? (platba ? (ulozeno) => "Platba upravena" + poPlatbe(ulozeno) : "Bonus upraven.")
+                : platba
+                    ? (ulozeno) => ulozeno && ulozeno.uzavreno ? "Proplacení zapsáno – měsíc je uzavřený."
+                        : "Proplacení zapsáno – zbývá " + V.kc(ulozeno ? ulozeno.zbyva : 0) + ", měsíc zůstává otevřený."
+                    : "Bonus přidán.",
+            uprava ? "upravil " + POLOZKY[druh].koho + " u výplaty" : platba ? "zapsal proplacení výplaty" : "přidal bonus k výplatě");
         $("oUlozit").disabled = false;
         if (ok) zavriOkno();
     }
@@ -629,11 +658,11 @@
         $("oUlozit").addEventListener("click", ulozOkno);
         el.addEventListener("click", (event) => {
             if (event.target === el) return zavriOkno();
-            const b = event.target.closest("[data-bonus-uprav], [data-bonus-smaz]");
+            const b = event.target.closest("[data-polozka-uprav], [data-polozka-smaz]");
             if (!b || !okno || pracuji) return;
-            if (b.dataset.bonusSmaz !== undefined) return smazBonus(Number(b.dataset.bonusSmaz));
-            const i = Number(b.dataset.bonusUprav);
-            upravBonus(okno.bonus && okno.bonus.i === i ? null : i);
+            if (b.dataset.polozkaSmaz !== undefined) return smazPolozku(Number(b.dataset.polozkaSmaz));
+            const i = Number(b.dataset.polozkaUprav);
+            upravPolozku(okno.uprava && okno.uprava.i === i ? null : i);
         });
         // částečná platba měsíc nezamyká – zaškrtávátko jde se zadanou částkou, dokud na něj člověk nesáhne
         $("oKc").addEventListener("input", () => {
