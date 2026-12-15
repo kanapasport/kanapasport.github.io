@@ -27,9 +27,10 @@
      jistotu se bere i notification.title/body a fcmOptions.link.
      K tomu tečka na ikoně aplikace (setAppBadge, 30. 10. 2026) – číslo
      dopočítá otevřená stránka (ui.js, nastavOdznakAplikace).
-   • notificationclick: zavřít; okno, které už odkaz ukazuje, jen zaměřit,
-     jinak nové okno (rozepsaný výkaz v jiném okně se nepřepíše). Odkaz jen pod adresou webu – cizí adresa nebo
-     javascript: z podvržené zprávy otevře úvodní stránku.
+   • notificationclick: zavřít; okno, které už odkaz ukazuje, jen zaměřit;
+     jinak odkaz otevřít v už otevřeném okně webu (Michal 15. 12. 2026 – ne
+     další nové okno), nové okno až když žádné není. Odkaz jen pod adresou
+     webu – cizí adresa nebo javascript: z podvržené zprávy otevře úvodní stránku.
    ========================================================================== */
 
 const CACHE = "kb-teren-3";      // zvednout JEN při změně tohoto souboru – staré se smažou
@@ -257,14 +258,35 @@ function ukazUpozorneni(data) {
     return self.registration.showNotification(o.titulek, volby);
 }
 
-/** Okno, které už odkaz ukazuje, jen zaměřit; jinak nové okno. Jiné otevřené okno
-    webu se nepřepíná – mohl by v něm být rozepsaný výkaz nebo zpráva. */
+/** Kam s odkazem z upozornění (Michal 15. 12. 2026: „ať se mi to otevře v té již otevřené, ne v dalším novém okně“):
+    1) okno, které odkaz už ukazuje, jen zaměřit (bez přenačtení);
+    2) jinak už otevřené okno webu dát dopředu a odkaz načíst do něj – napřed to, na které se člověk dívá. Pomocná
+       okna (POMOCNA_OKNA) a rámy se nepřepínají. Stránka s neuloženou prací se při odchodu zeptá jako při každém
+       jiném odchodu; zvolí-li člověk „Zůstat“, zůstane okno na svém (odkaz najde ve zvonku na webu);
+    3) nové okno – když žádné vhodné není, nebo ho přepnout nešlo. */
+const CEKAT_NA_PREPNUTI_MS = 8000;      // po „Zůstat“ se `navigate` nevyřídí nikdy – nečekat na něj věčně
+const POMOCNA_OKNA = /\/(?:mini|faktura-tisk)\.html(?:[?#]|$)/;     // Mini okno (rychlý zápis) a tisk faktury
 async function otevriOdkaz(odkaz) {
+    const zamer = async (okno) => { try { await okno.focus(); return true; } catch (err) { return false; } };
     const okna = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const okno = okna.find(c => c.url === odkaz);
-    if (okno) {
-        try { await okno.focus(); return; }
-        catch (err) { /* okno nejde zaměřit – nové okno */ }
+    const stejne = okna.find(c => c.url === odkaz);
+    if (stejne && await zamer(stejne)) return;
+
+    // přepnout jde jen okno, které řídí tenhle service worker (jiné `navigate` odmítne) → vybírat jen z nich
+    const poradi = (c) => c.focused ? 0 : c.visibilityState === "visible" ? 1 : 2;
+    const jine = (await self.clients.matchAll({ type: "window" }))
+        .filter(c => typeof c.navigate === "function" && c.frameType !== "nested" && c.url !== odkaz &&
+            c.url.startsWith(KOREN) && !POMOCNA_OKNA.test(c.url))
+        .sort((a, b) => poradi(a) - poradi(b))[0];
+    if (jine) {
+        await zamer(jine);              // hned dopředu – i případný dotaz „Opustit stránku?“ je pak vidět
+        let casovac = null;
+        const prepnuto = await Promise.race([
+            jine.navigate(odkaz).then(okno => !!okno, () => false),
+            new Promise(hotovo => { casovac = setTimeout(() => hotovo(null), CEKAT_NA_PREPNUTI_MS); })
+        ]);
+        clearTimeout(casovac);
+        if (prepnuto !== false) return;         // přepnuto, nebo se přepíná / člověk se rozhoduje
     }
     if (self.clients.openWindow) await self.clients.openWindow(odkaz);
 }
