@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#1d556d">
     <meta name="robots" content="noindex, nofollow">
     <title>Výkazy práce – Pasport Kaňa</title>
-    <link rel="stylesheet" href="assets/css/app.css?v=378">
-    <link rel="stylesheet" href="assets/css/nabidka.css?v=378">
+    <link rel="stylesheet" href="assets/css/app.css?v=379">
+    <link rel="stylesheet" href="assets/css/nabidka.css?v=379">
     <link rel="apple-touch-icon" href="ikona-180.png">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="Pasport_Kana_black.png">
@@ -159,6 +159,10 @@
         .hovolba { display: flex; align-items: center; gap: 7px; font-size: var(--fs-2);
             cursor: pointer; align-self: end; padding-bottom: 9px; white-space: nowrap; }
         .zblok--absence .hovolba, .polozka--absence .hovolba { display: none; }
+        /* Úprava času nepřítomnosti (jen čas): zamčená pole se neukazují, co a kdy říká řádek nahoře */
+        #editOverlay.jen-cas #editHlava, #editOverlay.jen-cas .polozka__head,
+        #editOverlay.jen-cas .polozka__grid { display: none; }
+        #editOverlay.jen-cas .polozka__cas { margin-top: 0; padding-top: 0; border-top: 0; }
         /* Placené školení: nabízí se jen u školení, u dovolené ani
            u nemoci nemá co dělat. Třídu přepíná výběr druhu absence. */
         .skolvolba { display: none; }
@@ -615,9 +619,15 @@
 
 <div id="editOverlay" hidden style="position:fixed;inset:0;background:rgba(11,13,16,.55);z-index:110;display:flex;align-items:center;justify-content:center;padding:18px">
     <div class="card col" style="padding:22px;max-width:680px;width:100%;gap:14px;max-height:90vh;overflow-y:auto">
-        <b style="font-size:var(--fs-4)">Úprava záznamu</b>
+        <b id="editNadpis" style="font-size:var(--fs-4)">Úprava záznamu</b>
+        <p id="editJenCas" class="small" hidden style="margin:0;line-height:1.5">
+            <b id="editCo" style="font-size:var(--fs-3)"></b><br>
+            Nepřítomnost netrvala celý den? Odškrtni <b>Celý den</b> a zadej, od kdy do kdy to bylo.
+            Zbytek dne si pak zapiš jako práci (Přidat výkaz). Zpětně jde upravit jen čas –
+            jiná změna přes <b>Nahlásit chybu</b>.
+        </p>
 
-        <div class="row row--wrap" style="gap:12px;align-items:flex-end">
+        <div class="row row--wrap" id="editHlava" style="gap:12px;align-items:flex-end">
             <div style="width:180px">
                 <label class="label" for="eDatum">Datum</label>
                 <input type="date" id="eDatum" class="field">
@@ -641,11 +651,11 @@
 </div>
 
 
-<script src="assets/js/taxonomy.js?v=378"></script>
-<script src="assets/js/ui.js?v=378"></script>
-<script src="assets/js/nabidka.js?v=378"></script>
-<script src="assets/js/vykazy.js?v=378"></script>
-<script type="module" src="assets/js/store.js?v=378"></script>
+<script src="assets/js/taxonomy.js?v=379"></script>
+<script src="assets/js/ui.js?v=379"></script>
+<script src="assets/js/nabidka.js?v=379"></script>
+<script src="assets/js/vykazy.js?v=379"></script>
+<script type="module" src="assets/js/store.js?v=379"></script>
 
 <script>
 (function () {
@@ -657,6 +667,7 @@
 
     let sledovaniZapnuto = false;
     let editId = null;
+    let editJenCas = false;      // okno úpravy otevřené jen na čas nepřítomnosti (smimCasAbsence)
     let vychoziSazba = 0;          // sazba člověka vybraného ve formuláři dne
 
     /* Nový zápis začíná v sedm – tak se u nás chodí do práce. Kdo přijde
@@ -3203,6 +3214,20 @@
     }
 
     /**
+     * ČAS vlastní nepřítomnosti jde opravit i po dni, kdy zápis vznikl
+     * (Michal 16. 12. 2026: „když tam mají celý den a nebyli tam celý den,
+     * ať si ten čas můžou upravit“ – dovolená, doktor…). Platí, dokud je den
+     * otevřený pro zápis: týdenní lhůta nebo zpětný zápis, ne uzavřený měsíc.
+     * Mění se JEN čas (okno úpravy v režimu `editJenCas`); druh, datum ani
+     * smazání ne – to jde dál přes Nahlásit chybu. Pravidla databáze vlastní
+     * zápis nad čarou uzávěrky měnit dovolují, hlídá to jen stránka.
+     */
+    function smimCasAbsence(z) {
+        return !!z && !!z.uid && z.uid === mojeUid() && jeAbsence(z.zakazka || "") &&
+            !zamcenoCarou(z.datum) && (!poLhute(z.datum) || mamZpetnePovoleni(z.datum));
+    }
+
+    /**
      * Smí přihlášený tenhle záznam smazat? Musí to sedět s pravidly
      * databáze, jinak tlačítko slíbí něco, co zápis odmítne.
      *
@@ -4813,11 +4838,17 @@
                        filtry, Smazat) jsou v nabídce „⋯“ a na pravém tlačítku. */
                     (smimUpravit(z)
                         ? '<button type="button" class="btn btn--sm btn--ghost" data-uprav="' + esc(z.id) + '">Upravit</button>'
-                        : (z.uid === mojeUid()
+                        /* čas vlastní nepřítomnosti jde opravit i později (16. 12. 2026);
+                           Nahlásit chybu zůstává v nabídce „⋯“ */
+                        : (smimCasAbsence(z)
+                            ? '<button type="button" class="btn btn--sm btn--ghost" data-uprav="' + esc(z.id) +
+                                  '" data-jen-cas title="Nebyl jsi pryč celý den? Uprav si čas nepřítomnosti.">' +
+                                  "Upravit čas</button>"
+                            : (z.uid === mojeUid()
                             ? '<button type="button" class="btn btn--sm btn--ghost" data-nahlas="' +
                                   esc(z.id) + '" title="Napsat manažerům, co je na zápisu špatně">' +
                                   "Nahlásit chybu</button>"
-                            : "")) +
+                            : ""))) +
                     window.KBNabidka.tlacitko("Další akce: " + V.czDatum(z.datum || "") + " " +
                         (z.nazev || z.zakazka || "")) +
                 "</td>" +
@@ -4888,12 +4919,20 @@
         if (!z) return;
         /* Dřív tu byla jen hláška „domluv to s manažerem" a tím to skončilo.
            Teď se rovnou otevře okno, kde se dá napsat, co je špatně. */
-        if (!smimUpravit(z)) return otevriOpravu(z);
+        const jenCas = !smimUpravit(z) && smimCasAbsence(z);
+        if (!smimUpravit(z) && !jenCas) return otevriOpravu(z);
 
         editId = id;
-        $("btnSmaz").hidden = !smimSmazat(z);
+        editJenCas = jenCas;
+        $("editNadpis").textContent = jenCas ? "Úprava času nepřítomnosti" : "Úprava záznamu";
+        $("editJenCas").hidden = !jenCas;
+        $("editOverlay").classList.toggle("jen-cas", jenCas);
+        $("editCo").textContent = jenCas ? V.nazevAbsence(z.zakazka, z.uid) + " · " + V.czDatum(z.datum || "") : "";
+        $("btnSmaz").hidden = jenCas || !smimSmazat(z);
         $("eDatum").value = z.datum || "";
+        $("eDatum").disabled = jenCas;
         naplnEditOsoby(z.uid, z);
+        $("eOsoba").disabled = jenCas;
         srovnejPulhodiny();
 
         /* Výkaz si příznak „celý den" nenese – pozná se z časů 00:00–23:59.
@@ -4905,17 +4944,34 @@
             { sZakazkou: true });
         const box = $("editRadek").querySelector("[data-polozka]");
         ozivVybery(box);
+        /* Jen čas: všechno ostatní v záznamu zamknout (i pole našeptávačů) –
+           odemčené zůstane Od, Do a Celý den. */
+        if (jenCas) {
+            box.querySelectorAll("input, select, textarea, button").forEach(el => {
+                if (!el.matches('[data-cas], [data-f="celyden"]')) el.disabled = true;
+            });
+        }
         if (celyden) prepniCelyDen(box);
         prepocti(box);
         $("editOverlay").hidden = false;
     }
 
     async function ulozUpravu() {
-        const p = srovnejZapis(ctiPolozku($("editRadek").querySelector("[data-polozka]")));
+        let p = srovnejZapis(ctiPolozku($("editRadek").querySelector("[data-polozka]")));
         const puvodni = (window.KB.vykazy || []).find(v => v.id === editId) || {};
+        const jenCas = editJenCas;
+        /* Jen čas nepřítomnosti: z okna se bere pouze čas, zbytek zápisu zůstává,
+           jak je uložený (pole jsou zamčená – tohle je pojistka). */
+        if (jenCas) {
+            /* Hodiny jdou vždy z času (nebo 8 h za celý den) – i u zápisu, který
+               dosud nesl jen počet hodin (Volno ze vzkazu „chybí hodiny“). */
+            p = srovnejZapis(Object.assign({}, puvodni, {
+                celyden: p.celyden, od: p.od, do: p.do, pauza: 0, hodinyVolba: 0, hodinyPevne: 0
+            }));
+        }
 
         if (!p.zakazka || (!(Number(p.hodinyVolba) > 0) && (!p.od || !p.do))) {
-            return window.KBUI.toast("Doplň projekt a časy.", "warn");
+            return window.KBUI.toast(jenCas ? "Zadej, od kdy do kdy nepřítomnost trvala." : "Doplň projekt a časy.", "warn");
         }
         if (!p.absence && !p.rezie && !p.cinnost) {
             return window.KBUI.toast("Vyber druh vypracování.", "warn");
@@ -4928,20 +4984,21 @@
             return window.KBUI.toast("Z časů a pauzy nevyjde žádný odpracovaný čas.", "warn");
         }
 
-        const uid = $("eOsoba").value;
+        const uid = jenCas ? puvodni.uid : $("eOsoba").value;
         /* Prázdná roletka by manažerovi uložila zápis bez člověka.
            Zaměstnanci uid doplní KB.saveMujVykaz sám (vždy jeho). */
         if (!uid && menimSazbu()) return window.KBUI.toast("Vyber, kdo pracoval.", "warn");
         const u = V.clovek(uid);
-        const jmeno = u ? V.jmeno(u) : (puvodni.osoba || "");
-        const datum = $("eDatum").value;
+        const jmeno = jenCas ? (puvodni.osoba || "") : u ? V.jmeno(u) : (puvodni.osoba || "");
+        const datum = jenCas ? (puvodni.datum || "") : $("eDatum").value;
 
         // uzavřený měsíc: ani opravit starý den, ani do něj zápis přesunout (i manažer, 12. 11. 2026)
         if (zamcenoCarou(puvodni.datum) || zamcenoCarou(datum)) {
             return window.KBUI.toast(mesicZavreno(), "warn");
         }
         if (!window.KBUI.can("vykaz.view")) {
-            if (!smimUpravit(puvodni)) {
+            // okno mohlo zůstat otevřené přes půlnoc lhůty – čas nepřítomnosti hlídá smimCasAbsence
+            if (!smimUpravit(puvodni) && !(jenCas && smimCasAbsence(puvodni))) {
                 return window.KBUI.toast("Záznam už je po uzávěrce – změnu" +
                     " domluv s manažerem.", "warn");
             }
@@ -4986,10 +5043,26 @@
                     await krok().catch(err => console.warn("Kalendář:", err));
                 }
             } else {
-                await srovnejKalendar(Object.assign({}, p, { datum: datum }), uid, jmeno, puvodni);
+                /* Jen čas u nepřítomnosti z Rychlého zápisu: její jednodenní událost
+                   zůstává, jak je – i potvrzená – a přepíše se jí jen čas. Plné
+                   přeuložení (srovnejKalendar) by potvrzení shodilo. */
+                const stara = jenCas ? udalostZapisu(editId, puvodni) : null;
+                if (stara && stara.od === (stara.do || stara.od)) {
+                    await window.KB.saveUdalost(stara.id, Object.assign({}, stara, {
+                        celyDen: !!p.celyden, odCas: p.od, doCas: p.do,
+                        // událost bez času nesla počet hodin v textu („3 h“) – teď ho říká čas
+                        text: !stara.celyDen && !stara.odCas && !stara.doCas ? "" : (stara.text || ""),
+                        potvrzenoZ: stara.potvrzeno === true ? stara.id : ""
+                    }));
+                } else {
+                    await srovnejKalendar(Object.assign({}, p, { datum: datum }), uid, jmeno, puvodni);
+                }
             }
             $("editOverlay").hidden = true;
-            window.KBUI.toast("Záznam upraven.");
+            window.KBUI.toast(!jenCas ? "Záznam upraven."
+                : "Čas nepřítomnosti upraven – " + V.hod(Number(p.hodinyPevne) > 0
+                    ? Number(p.hodinyPevne) : window.KB.spocitejHodiny(p.od, p.do, 0)) +
+                  (p.celyden ? "." : ". Zbytek dne si zapiš jako práci."));
         } catch (err) {
             console.error(err);
             window.KBUI.toast("Uložení selhalo.", "error");
@@ -5103,7 +5176,12 @@
                 .sort((a, b) => a.datum.localeCompare(b.datum))
                 .forEach(z => {
                     const r = rady[rady.length - 1];
-                    if (r && (z.datum === r.do || z.datum === dalsiPracovniDen(r.do))) r.do = z.datum;
+                    /* Řada = dny se STEJNÝM časem (celé dny, nebo stejné od–do). Den
+                       s jiným časem – typicky celý den zkrácený na pár hodin – je
+                       vlastní událost, jinak by kalendář ukázal jeho čas u celé
+                       dovolené (16. 12. 2026). */
+                    if (r && z.od === r.prvni.od && z.do === r.prvni.do &&
+                        (z.datum === r.do || z.datum === dalsiPracovniDen(r.do))) r.do = z.datum;
                     else rady.push({ od: z.datum, do: z.datum, prvni: z });
                 });
 
@@ -5111,6 +5189,11 @@
             const stare = udalosti.filter(k => k.od <= doKdy && konec(k) >= od)
                 .sort((a, b) => a.od.localeCompare(b.od));
             const pouzite = new Set();
+            /* Události, které si potvrzení berou z JINÉ potvrzené události, se
+               zapisují dřív než ostatní: dokud je zdroj nezkrácený a pokrývá je,
+               databáze potvrzení pustí (kalendarUvnitr) – i u části, která už
+               sama vznikla dělením a navazovat se z ní nedá (16. 12. 2026). */
+            const napred = [], potom = [];
             rady.forEach(r => {
                 const k = stare.find(x => !pouzite.has(x.id) && x.od <= r.od && r.do <= konec(x)) ||
                           stare.find(x => !pouzite.has(x.id) && x.od <= r.do && konec(x) >= r.od) ||
@@ -5120,10 +5203,13 @@
                    se řada celá vejde – i u druhé půlky rozdělené dovolené. */
                 const potvrzena = stare.find(x => x.potvrzeno === true && x.od <= r.od && r.do <= konec(x));
                 const bezeZmeny = !!k && k.od === r.od && konec(k) === r.do &&
-                    k.vykazId === r.prvni.id && !!k.celyDen === cele(r.prvni);
+                    k.vykazId === r.prvni.id && !!k.celyDen === cele(r.prvni) &&
+                    // jiný čas části dne = přepsat i v kalendáři (16. 12. 2026)
+                    (cele(r.prvni) || ((k.odCas || "") === (r.prvni.od || "") && (k.doCas || "") === (r.prvni.do || "")));
                 if (bezeZmeny) return;
                 const p = Object.assign({}, r.prvni, { datum: r.od, datumDo: r.do, celyden: cele(r.prvni) });
-                kroky.push(() => window.KB.saveUdalost(k ? k.id : window.KB.newUdalostId(),
+                (potvrzena && (!k || k.id !== potvrzena.id) ? napred : potom)
+                    .push(() => window.KB.saveUdalost(k ? k.id : window.KB.newUdalostId(),
                     Object.assign(udalostZVykazu(p, uid, r.prvni.osoba || jmenoUid(uid)), {
                         vykazId: r.prvni.id,
                         createdMs: k ? k.createdMs : 0,
@@ -5135,6 +5221,7 @@
                         potvrzenoZ: potvrzena ? potvrzena.id : ""
                     })));
             });
+            kroky.push(...napred, ...potom);
             // stará událost, na kterou už žádná řada nezbyla, jde pryč
             stare.filter(k => !pouzite.has(k.id))
                 .forEach(k => kroky.push(() => window.KB.deleteUdalost(k.id)));
@@ -5231,6 +5318,8 @@
             radek: tr,
             polozky: [
                 smimUpravit(z) && { text: "Upravit…", ikona: "upravit", fn: () => otevriUpravu(z.id) },
+                !smimUpravit(z) && smimCasAbsence(z) && {
+                    text: "Upravit čas…", ikona: "upravit", fn: () => otevriUpravu(z.id) },
                 !smimUpravit(z) && z.uid === mojeUid() && {
                     text: "Nahlásit chybu…", ikona: "vlajka", fn: () => otevriOpravu(z) },
                 /* přes ?zak= – výchozí pohled „Moje úkoly" by cizí úkol neukázal */
@@ -5352,8 +5441,12 @@
         if (prepinac) prepinac.dataset.dotknuto = "1";
         const zapnuto = !!box.querySelector('[data-f="celyden"]:checked');
         box.querySelectorAll("[data-cas]").forEach(input => {
+            const celodenni = input.dataset.f === "od" ? CELY_DEN_OD : CELY_DEN_DO;
             input.disabled = zapnuto;
-            if (zapnuto) input.value = input.dataset.f === "od" ? CELY_DEN_OD : CELY_DEN_DO;
+            if (zapnuto) input.value = celodenni;
+            /* Odškrtnutý celý den: 00:00–23:59 by se uložilo jako 24 hodin –
+               časy se vyprázdní, ať je člověk zadá (16. 12. 2026). */
+            else if (input.value === celodenni) input.value = "";
         });
         prepocti(box);
         if (radkyBox().contains(box)) soucetDne();
@@ -5477,6 +5570,11 @@
         // člověk hodnotu sám změnil – původní se už při odchodu nevrací
         delete event.target.dataset.puvodni;
         event.target.value = V.normalizujCas(event.target.value);
+        // jen čas nepřítomnosti: zadaný čas přebije hodiny zapsané bez času (schovaný výběr Hodin)
+        if (editJenCas && $("editRadek").contains(box)) {
+            const hv = box.querySelector('[data-f="hodinyVolba"]');
+            if (hv && event.target.value) hv.value = "";
+        }
         prepocti(box);
         if (radkyBox().contains(box)) soucetDne();
     });
