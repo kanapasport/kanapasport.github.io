@@ -688,6 +688,8 @@
        otevřít se mu má to jeho – celá firma patří do Celkového přehledu. */
     const vychoziOsoba = () => (window.KB.currentUid && window.KB.currentUid()) || "";
     let osobaNastavena = false;
+    let odkrytoOd = 0;          // kdy se poprvé ukázala data (pohyb odkrytí, KBPOHYB.odkryj)
+    let vykazyChyba = false;    // čtení selhalo – kostry pryč, ať stránka nečeká navěky
 
     /* ================================================= FORMULÁŘ ZÁZNAMU ==
        Tentýž kus formuláře slouží pro nový záznam dne i pro úpravu
@@ -4727,8 +4729,13 @@
                 : "");
         // nová tlačítka v rozích dlaždic musí říkat, co stránka zrovna ukazuje
         pouzijSkryti();
+        /* Pohyb (19. 12. 2026): než výkazy dorazí, kostry dlaždic místo nul a věty
+           „žádný záznam“; po příchodu se dlaždice odkryjí a čísla dorolují. */
+        const cekam = !!window.KBPOHYB && window.KBPOHYB.zapnuto() && !window.KB.vykazyPrisly && !vykazyChyba;
+        if (cekam) window.KBPOHYB.kostry($("souhrn"), 4);
+        else if (window.KBPOHYB) window.KBPOHYB.odkryj([$("souhrn")], odkrytoOd || (odkrytoOd = performance.now()));
 
-        $("prazdno").hidden = !!zaznamy.length;
+        $("prazdno").hidden = !!zaznamy.length || cekam;
         $("tabulkaWrap").hidden = !zaznamy.length;
         if (!zaznamy.length) {
             // ať v DOMu nezůstane viset stará tabulka jen schovaná
@@ -6151,6 +6158,8 @@
            v záložním číselníku, dokud nepřijde nějaký výkaz. */
         window.KB.on("projekty-docs", naplnFiltry);
         window.KB.on("vykazy-chyba", () => {
+            vykazyChyba = true;
+            render();
             window.KBUI.toast("Databáze výkazy nevydala – zkontroluj pravidla Firestore.", "error");
         });
 

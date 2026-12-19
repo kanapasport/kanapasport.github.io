@@ -227,6 +227,8 @@
     const V = window.KBVYK;
 
     let sledovaniZapnuto = false;
+    let odkrytoOd = 0;          // kdy se poprvé ukázala data (pohyb odkrytí, KBPOHYB.odkryj)
+    let vykazyChyba = false;    // čtení selhalo – kostry pryč, ať stránka nečeká navěky
     let metrika = "kc";            // kc | hod
     const filtr = { od: "", do: "", uid: "", zakazka: "", projekt: "", firma: "",
                     cinnost: "", tech: "", text: "" };
@@ -723,6 +725,17 @@
         zapniSledovani();
         naplnFiltry();
 
+        /* Výkazy ještě nedorazily: místo nul a „žádný záznam“ kostry ve tvaru
+           dlaždic a karet (pohyb 19. 12. 2026), po příchodu se obsah odkryje. */
+        if (window.KBPOHYB && window.KBPOHYB.zapnuto() && !window.KB.vykazyPrisly && !vykazyChyba) {
+            window.KBPOHYB.kostry($("souhrn"), 4);
+            window.KBPOHYB.kostry($("celky"), 2, "kb-kostra--karta");
+            $("prazdno").hidden = true;
+            $("lideBox").hidden = true;
+            return;
+        }
+        if (!odkrytoOd) odkrytoOd = performance.now();
+
         const zaznamy = V.vyber(window.KB.vykazy || [], filtr);
         const s = V.soucty(zaznamy);
 
@@ -801,6 +814,8 @@
                     (otevrena ? zapisyHtml(klic, osoba.radky) : "") +
                 "</section>";
             }).join("");
+        // první příchod dat: karty postupně, čísla dorolují, pruhy vyrostou (jen ~1,6 s po načtení)
+        if (window.KBPOHYB) window.KBPOHYB.odkryj([$("souhrn"), $("celky")], odkrytoOd);
     }
 
     /* ----------------------------------------------------------- start */
@@ -913,6 +928,7 @@
 
         document.addEventListener("kb-role", render);
         window.KB.on("vykazy", render);
+        window.KB.on("vykazy-chyba", () => { vykazyChyba = true; render(); });
         window.KB.on("vykazy-meta", render);
         window.KB.on("projekty-docs", render);
         window.KB.on("users", render);
