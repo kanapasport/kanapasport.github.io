@@ -1151,7 +1151,15 @@
     document.addEventListener("DOMContentLoaded", () => {
         window.KBUI.mountNav({ active: "kalendar.html" });
 
-        $("btnDnes").addEventListener("click", () => { kotva = new Date(); vykresli(); });
+        /* Pohyb (19. 12. 2026): stará mřížka odjede proti směru listování a nová
+           přijede z druhé strany, období se vymění svisle (KBPOHYB.listuj). */
+        const listuj = (nova) => {
+            const smer = Math.sign(nova - kotva);
+            kotva = nova;
+            if (window.KBPOHYB && smer) window.KBPOHYB.listuj($("mrizka"), smer, vykresli, $("obdobi"));
+            else vykresli();
+        };
+        $("btnDnes").addEventListener("click", () => listuj(new Date()));
         /* Vybrané datum se stane kotvou – podle zapnutého pohledu se kolem
            něj vykreslí ten den, jeho týden nebo jeho měsíc. */
         $("skokDatum").addEventListener("change", () => {
@@ -1162,16 +1170,14 @@
             vykresli();
         });
         $("btnZpet").addEventListener("click", () => {
-            kotva = pohled === "mesic"
+            listuj(pohled === "mesic"
                 ? new Date(kotva.getFullYear(), kotva.getMonth() - 1, 1)
-                : posun(kotva, pohled === "tyden" ? -7 : -3);
-            vykresli();
+                : posun(kotva, pohled === "tyden" ? -7 : -3));
         });
         $("btnDal").addEventListener("click", () => {
-            kotva = pohled === "mesic"
+            listuj(pohled === "mesic"
                 ? new Date(kotva.getFullYear(), kotva.getMonth() + 1, 1)
-                : posun(kotva, pohled === "tyden" ? 7 : 3);
-            vykresli();
+                : posun(kotva, pohled === "tyden" ? 7 : 3));
         });
         document.querySelectorAll("[data-pohled]").forEach(ch =>
             ch.addEventListener("click", () => { pohled = ch.dataset.pohled; vykresli(); }));
