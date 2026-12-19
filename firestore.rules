@@ -414,8 +414,9 @@ service cloud.firestore {
     /* Servisní účet, kterým běží nástroje na
        pracovním PC: zakládá doklady z `_inboxu` a jejich náhledy stránek.
        Má roli `spravce`, a ta sem nestačí – běžný správce na faktury nesmí.
-       Jmenuje se proto jedním UID a jen tady; na pokladnu se tím nedostane,
-       tu nástroje nepotřebují (Michal 9. 10. 2026). Bez tohohle řádku
+       Jmenuje se proto jedním UID a jen tady; do pokladny tím nezapíše,
+       tu nástroje nepotřebují (Michal 9. 10. 2026; číst ji smí od 19. 12. 2026
+       kvůli záloze – robotZalohy níž). Bez tohohle řádku
        končilo nahrávání dokladů na 403 – přišlo se na to až při prvních
        skutečných fakturách, protože schránka byla do té doby prázdná. */
     function robotFaktur() {
@@ -425,8 +426,15 @@ service cloud.firestore {
     match /artifacts/firemni-kb-app/private/faktury/{document=**} {
       allow read, write: if finance() || robotFaktur();
     }
+    /* Denní záloha databáze na pracovním PC běží pod stejným servisním účtem
+       (jedno UID jako u faktur). Pokladnu a mzdy smí jen ČÍST – bez toho obě
+       kolekce neměly žádnou zálohu (Michal 19. 12. 2026, Iris). Zápis ne. */
+    function robotZalohy() {
+      return robotFaktur();
+    }
     match /artifacts/firemni-kb-app/private/pokladna/{document=**} {
-      allow read, write: if finance();
+      allow read: if finance() || robotZalohy();
+      allow write: if finance();
     }
 
     /* --- výplaty (DPP, DPČ, OSVČ, student) – Michal 3. 11. 2026 ----------
@@ -495,9 +503,11 @@ service cloud.firestore {
        (tvar ve store.js u KB.ulozMzdu). Čte a píše jen finance, maže hlavní
        správce a kdo je určený u uzavřených výplat (smiUzavreneVyplaty,
        7. 12. 2026); vlastník svoji mzdu na webu nevidí (jako sazby). Zachytávací
-       pravidlo pro `private` sem manažera nepouští (`mzdy` je tam vyjmutá). */
+       pravidlo pro `private` sem manažera nepouští (`mzdy` je tam vyjmutá).
+       Číst (ne psát) smí i robot denní zálohy – robotZalohy, 19. 12. 2026. */
     match /artifacts/firemni-kb-app/private/mzdy/lide/{uid} {
-      allow read, create, update: if finance();
+      allow read: if finance() || robotZalohy();
+      allow create, update: if finance();
       allow delete: if smiUzavreneVyplaty();
     }
 

@@ -842,6 +842,39 @@
     const icon = (name) =>
         '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor">' + (window.KB_ICONS[name] || "") + "</svg>";
 
+    /* ------------------------------------------------ načítání dlaždic ---
+       Web má v prohlížeči mezipaměť a první data z ní bývají stará: vzkaz už
+       splněný v telefonu, upozornění odkliknuté z jiného počítače, dovolená
+       dávno potvrzená. Dřív se takový stav na vteřinu vykreslil a pak ho
+       přepsala data ze serveru (Michal 19. 12. 2026: „problikávají již
+       odkliknuté věci"). Dlaždice proto drží šedou kostru, dokud její odběry
+       neodpoví ze serveru (KB.cerstve ve store.js), a obsah se kreslí jednou.
+       Bez připojení, nebo když server do NACITANI_MS neodpoví, se ukáže, co
+       je v mezipaměti – v terénu je starší stav lepší než nic. Nepřihlášený
+       na nic nečeká. Nová dlaždice se seznamem = jeden řádek `nacitaSe`. */
+    const NACITANI_MS = 4000;
+    let nacitaniCasovac = null, nacitaniVyprselo = false;
+    function dataCerstva(udalosti) {
+        if (nacitaniVyprselo || navigator.onLine === false) return true;
+        const stav = window.KB.status;
+        if (stav === "odhlasen" || stav === "offline") return true;
+        const cerstve = window.KB.cerstve;
+        if (!cerstve) return true;              // starší store.js z mezipaměti prohlížeče
+        return udalosti.every(u => cerstve[u]);
+    }
+    const KOSTRA_HTML = [72, 88, 54].map(sirka =>
+        '<div class="dl-kostra ph-kostra" style="width:' + sirka + '%" aria-hidden="true"></div>').join("");
+    /** true = data dlaždice ještě nepotvrdil server: v `box` je kostra a obsah se zatím nekreslí. */
+    function nacitaSe(box, udalosti) {
+        if (!box) return false;
+        if (dataCerstva(udalosti)) { box.removeAttribute("aria-busy"); return false; }
+        if (box.getAttribute("aria-busy") !== "true") {
+            box.innerHTML = KOSTRA_HTML;
+            box.setAttribute("aria-busy", "true");
+        }
+        return true;
+    }
+
     /* ------------------------------------------------- nástěnka člověka --
        Dvě poloviny: vlevo úkoly zadané přihlášenému, vpravo TO-DO rozpad
        vybraného úkolu. Postup se zapisuje rovnou tady – posílá se jen
@@ -1139,6 +1172,12 @@
     }
 
     function renderNastenka() {
+        const telaUkolu = [document.getElementById("mojeUkoly"), document.getElementById("todoRozpad")];
+        if (telaUkolu.map(el => nacitaSe(el, ["ukoly"])).some(Boolean)) {
+            document.getElementById("todoNazev").hidden = true;
+            document.getElementById("prepPodrobne").hidden = true;
+            return;
+        }
         const seznam = seznamUkolu();
         // po přepnutí rozsahu může vybraný úkol z výpisu zmizet – ať pak
         // vpravo nesvítí TO-DO něčeho, co v seznamu vlevo není vidět
@@ -1805,6 +1844,10 @@
        poslal já. Nové se posílají z levého pásu. */
 
     function renderQuick() {
+        if (nacitaSe(document.getElementById("quickSeznam"), ["quicktodo"])) {
+            document.getElementById("quickPata").innerHTML = "";
+            return;
+        }
         const uid = mojeUid();
         const vse = window.KB.quicktodo || [];
         // adresáti jsou v `proUids`; starší záznamy mají jen `proUid`
@@ -2150,6 +2193,7 @@
         ? mapa[typ].replace(" (čerpání přesčasu)", "") : mapa[typ];
 
     function renderKalendarDlazdice() {
+        if (nacitaSe(document.getElementById("kalendarSeznam"), ["kalendar", "milniky", "ukoly"])) return;
         const dny = [];
         const dnes = new Date();
         for (let i = 0; i < 7; i++) {
@@ -2239,6 +2283,7 @@
      * Prošlé nesplněné zůstávají nahoře a červeně: zmizet by neměly.
      */
     function renderMilniky() {
+        if (nacitaSe(document.getElementById("milnikySeznam"), ["milniky"])) return;
         const dnes = V.dnesISO();
         const uid = (window.KB.currentUid && window.KB.currentUid()) || "";
         const seznam = (window.KB.milniky || [])
@@ -2295,6 +2340,7 @@
     function renderDovolene() {
         const box = document.getElementById("dovoleneSeznam");
         if (!box || !window.KBUI.can("vykaz.view")) return;
+        if (nacitaSe(box, ["kalendar"])) return;
         const hranice = new Date(Date.now() - 30 * 24 * 3600 * 1000);
         const hraniceISO = hranice.getFullYear() + "-" +
             String(hranice.getMonth() + 1).padStart(2, "0") + "-" +
@@ -2391,6 +2437,11 @@
     function renderFakturyPlatby() {
         const box = document.getElementById("fakturyPlatbySeznam");
         if (!box || !window.KBUI.can("finance.view")) return;
+        if (nacitaSe(box, ["faktury"])) {
+            const pataNacitani = document.getElementById("fakturyPlatbyPata");
+            if (pataNacitani) pataNacitani.innerHTML = "";
+            return;
+        }
         const dnes = V.dnesISO();
         const hranice = isoZaDni(7);
         const kPlaceni = (window.KB.faktury || [])
@@ -2527,6 +2578,7 @@
     function renderFakturyNove() {
         const box = document.getElementById("fakturyNoveSeznam");
         if (!box || !window.KBUI.can("finance.view")) return;
+        if (nacitaSe(box, ["faktury"])) return;
         const vse = window.KB.faktury || [];
         const cekaji = vse.filter(fakturaCeka);
         const od = Date.now() - 14 * 24 * 3600 * 1000;
@@ -2646,6 +2698,7 @@
     function renderRychly() {
         const box = document.getElementById("rychlySeznam");
         if (!box || !window.KBUI.can("vykaz.view")) return;
+        if (nacitaSe(box, ["kalendar"])) return;
         const dnes = new Date().toISOString().slice(0, 10);
         const za14 = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().slice(0, 10);
         const POPIS = { homeoffice: "Home office", volno: window.KBUI.NAZEV_ABSENCE.Volno,
@@ -2900,6 +2953,9 @@
     function renderKontrola() {
         const box = document.getElementById("kontrolaSeznam");
         if (!box || !window.KBUI.can("vykaz.view")) return;
+        /* i seznam odkliknutých (kontrola-ok) – bez něj by se odbavená upozornění
+           ukázala jako otevřená, než dorazí */
+        if (nacitaSe(box, ["vykazy", "ukoly", "milniky", "gsync", "kontrola-ok"])) return;
         const ok = window.KB.kontrolaOk || {};
 
         const chyby = V.podezreleZapisy(window.KB.vykazy || [], { ukoly: window.KB.ukoly || [] })
@@ -3521,6 +3577,7 @@
 
     function renderRozhodnuti() {
         const box = document.getElementById("rozhodnutiSeznam");
+        if (nacitaSe(box, ["kalendar", "ukoly", "milniky", "quicktodo"])) return;
         const vse = polozkyRozhodnuti();
         // poznámka, kdo splnil, důvod (řádek pod názvem) = vedlejší údaj
         const radek = (p, sTlacitkem) => '<div class="ndl__radek' + (p.meta ? " dl-radek" : "") + '">' +
@@ -3583,6 +3640,7 @@
 
     function renderMilnikyTyden() {
         const box = document.getElementById("milTydenSeznam");
+        if (nacitaSe(box, ["milniky"])) return;
         const dnes = V.dnesISO();
         const od = pondeliTydne(dnes), doKdy = V.posunIso(od, 13);
         const seznam = (window.KB.milniky || [])
@@ -3642,6 +3700,7 @@
     function renderBezVykazu() {
         const box = document.getElementById("bezVykazuSeznam");
         chciOdber("zustatky", () => window.KB.watchZustatky());
+        if (nacitaSe(box, ["vykazy"])) return;
         if (!zustatkyPrisly || !window.KB.vykazyPrisly) { box.innerHTML = prazdnoHtml("Načítám výkazy…"); return; }
         const dnes = V.dnesISO();
         const vcera = V.posunIso(dnes, -1);
@@ -3675,6 +3734,7 @@
        u obou). Klik otevře úkol na stránce Úkoly (?otevri=, i cizí). */
     function renderPoTerminu() {
         const box = document.getElementById("poTerminuSeznam");
+        if (nacitaSe(box, ["ukoly"])) return;
         const dnes = V.dnesISO();
         const lide = new Map();
         (window.KB.ukoly || [])
@@ -3812,6 +3872,7 @@
     function renderKalendarDnes() {
         const box = document.getElementById("kalDnesSeznam");
         chciOdber("porady", () => window.KB.watchPorady());
+        if (nacitaSe(box, ["kalendar"])) return;
         const dnes = V.dnesISO();
         const casText = (k) => k.celyDen === false && k.odCas ? k.odCas + (k.doCas ? "–" + k.doCas : "") : "";
         const dny = [{ iso: dnes, popis: "Dnes" }, { iso: V.posunIso(dnes, 1), popis: "Zítra" }].map(den => {
@@ -3909,6 +3970,11 @@
 
     function novinkyZkus() {
         if (novinkyHotovo || !prisloUkoly || !prisloQuick || !mojeUid()) return;
+        /* Až nad daty ze serveru, bez výjimky po čase: nad mezipamětí by okno
+           vypsalo vzkazy už splněné jinde, ty opravdu nové by v ní nebyly –
+           a laťka „od kdy je to nové" by se posunula, takže by se neukázaly nikdy. */
+        const cerstve = window.KB.cerstve;
+        if (cerstve && !(cerstve.ukoly && cerstve.quicktodo)) return;
         novinkyHotovo = true;
 
         let odKdy = 0;
@@ -4072,10 +4138,20 @@
         window.KBUI.onSearch(runSearch);
 
         window.KB.on("guides", () => runSearch(window.KBUI.searchValue()));
+        /* dlaždice, které čekají na data ze serveru (nacitaSe) – překreslí se, když
+           server odpoví beze změny dat, při ztrátě připojení a po NACITANI_MS */
+        const prekresliCekajici = () => { renderNastenka(); renderQuick(); renderKalendarDlazdice();
+            renderMilniky(); renderKontrola(); renderDovolene(); renderRychly(); renderFaktury();
+            renderNove(); novinkyZkus(); };
         const obnov = () => { zapniSledovani(); renderNastenka(); renderOnline();
             renderQuick(); renderKalendarDlazdice(); renderMilniky(); renderKontrola();
             renderDovolene(); renderRychly(); renderFaktury(); sledujKontrolaOk();
-            zapniUpozVyzvu(); renderUpozVyzva(); };
+            zapniUpozVyzvu(); renderUpozVyzva();
+            if (!nacitaniCasovac && mojeUid()) nacitaniCasovac = setTimeout(() => {
+                nacitaniVyprselo = true; prekresliCekajici(); }, NACITANI_MS); };
+        window.KB.on("cerstve", prekresliCekajici);
+        window.KB.on("status", prekresliCekajici);
+        window.addEventListener("offline", prekresliCekajici);
         document.addEventListener("kb-role", obnov);
         window.KB.on("users", obnov);
         pripravRezimy();

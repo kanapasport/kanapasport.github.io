@@ -644,7 +644,7 @@ try {
 
         /* Kalendář poslouchají všichni – dovolené a nemoci kolegů jsou
            schválně vidět, ať se dá plánovat. */
-        odbery.push(onSnapshot(kalendarCol(), (snapshot) => {
+        odbery.push(odberCerstvy("kalendar", "vse", kalendarCol(), (snapshot) => {
             KB.kalendar = [];
             snapshot.forEach(d => KB.kalendar.push({ id: d.id, ...d.data() }));
             KB.kalendar.sort((a, b) => (a.od || "").localeCompare(b.od || ""));
@@ -819,6 +819,56 @@ const jeZeServeru = (snimek) => !(snimek && snimek.metadata && snimek.metadata.f
 /* Snímek jen se změnou metadat (zápis čeká na odeslání, potvrzení serveru beze
    změny dat) nic nového nenese – znovu se nezpracovává, ať se zbytečně nekreslí. */
 const maZmeny = (snimek) => typeof snimek.docChanges !== "function" || snimek.docChanges().length > 0;
+
+/* ----------------------------------------- čerstvost dat pro kreslení ----
+   Stránka, která kreslí první snímek z mezipaměti, na chvíli ukáže stav
+   z minulé návštěvy – vzkaz už splněný v telefonu, upozornění odkliknuté
+   z jiného počítače, dovolenou dávno potvrzenou – a za vteřinu ho přepíše
+   (Michal 19. 12. 2026: „problikávají již odkliknuté věci"). KB.cerstve[událost]
+   říká, že odběr té události už odpověděl ze serveru (nebo čtení skončilo
+   chybou a čekat není na co); hlavní stránka do té doby drží kostru dlaždice.
+   Je to jen pro KRESLENÍ. Co samo zapisuje, čeká dál na své příznaky
+   (KB.vykazyZeServeru, KB.quickZeServeru…) – ty chybu čtení za odpověď neberou. */
+KB.cerstve = {};
+const cerstveCasti = {};        // událost → { část odběru: odpověděl server }
+function nastavCerstve(udalost, cast, ano) {
+    const casti = cerstveCasti[udalost] || (cerstveCasti[udalost] = {});
+    casti[cast] = !!ano;
+    KB.cerstve[udalost] = Object.keys(casti).every(k => casti[k]);
+}
+// vzkazy a výkazy mají vlastní příznaky (stojí na nich hlídky a dopočet) – jen se sem promítají
+Object.defineProperty(KB.cerstve, "quicktodo", { enumerable: true, get: () => !!KB.quickZeServeru });
+Object.defineProperty(KB.cerstve, "vykazy", { enumerable: true, get: () => !!KB.vykazyZeServeru });
+/**
+ * onSnapshot, který si pamatuje, jestli už odpověděl server (KB.cerstve).
+ * Ptá se s `includeMetadataChanges` – jinak by potvrzení serveru beze změny
+ * dat nepřišlo. Obsluha `prijmi` dostává jen snímky se změnou dat (jako dřív);
+ * potvrzení serveru beze změny dat ohlásí událost „cerstve" (jméno události).
+ * `cast` = jméno dotazu, když jednu událost skládá víc odběrů (milníky).
+ */
+function odberCerstvy(udalost, cast, zdroj, prijmi, chyba) {
+    let prislo = false, potvrzeno = false;
+    nastavCerstve(udalost, cast, false);
+    const potvrd = () => {
+        if (potvrzeno) return false;
+        potvrzeno = true;
+        nastavCerstve(udalost, cast, true);
+        return true;
+    };
+    return onSnapshot(zdroj, { includeMetadataChanges: true }, (s) => {
+        const zeServeru = jeZeServeru(s);
+        if (prislo && !maZmeny(s)) {
+            if (zeServeru && potvrd()) emit("cerstve", udalost);
+            return;
+        }
+        prislo = true;
+        if (zeServeru) potvrd();
+        prijmi(s);
+    }, (err) => {
+        if (chyba) chyba(err);
+        if (potvrd()) emit("cerstve", udalost);
+    });
+}
 const quickZeServeru = { skupina: false, prijate: false, odeslane: false };
 /** Všechny tři dotazy na vzkazy už odpověděl server – hlídky smí rozhodovat. */
 KB.quickZeServeru = false;
@@ -1930,13 +1980,13 @@ KB.watchMilniky = async () => {
     const dotazTerminy = manazer ? milnikTerminCol()
         : query(milnikTerminCol(), where("kdoVidiTermin", "array-contains", uid));
 
-    milnikyOdbery.push(onSnapshot(dotazSeznam, (snap) => {
+    milnikyOdbery.push(odberCerstvy("milniky", "seznam", dotazSeznam, (snap) => {
         milnikySeznam = {};
         snap.forEach(d => { milnikySeznam[d.id] = { id: d.id, ...d.data() }; });
         slijMilniky();
     }, (err) => console.error("Chyba čtení milníků:", err)));
 
-    milnikyOdbery.push(onSnapshot(dotazTerminy, (snap) => {
+    milnikyOdbery.push(odberCerstvy("milniky", "terminy", dotazTerminy, (snap) => {
         syroveTerminy = {};
         syrovePuvodni = {};
         snap.forEach(d => {
@@ -3266,7 +3316,7 @@ KB.watchKontrolaOk = async () => {
     if (!db || !auth || !auth.currentUser || kontrolaOkOdber) return;
     if (pockejNaRoli(KB.watchKontrolaOk)) return;
     if (!jsemManazer() || kontrolaOkOdber) return;
-    kontrolaOkOdber = onSnapshot(kontrolaManazeriCol(), (snap) => {
+    kontrolaOkOdber = odberCerstvy("kontrola-ok", "manazeri", kontrolaManazeriCol(), (snap) => {
         kontrolaOkDocs = {};
         KB.kontrolaOdlozeno = {};
         const ja = KB.currentUid();
@@ -4047,7 +4097,7 @@ KB.watchGsync = async () => {
     if (gsyncOdber) return;
     if (authReady) await authReady;
     if (!db || !auth || !auth.currentUser || gsyncOdber) return;
-    gsyncOdber = onSnapshot(query(gsyncCol(), orderBy("ms", "desc"), limit(60)),
+    gsyncOdber = odberCerstvy("gsync", "vse", query(gsyncCol(), orderBy("ms", "desc"), limit(60)),
         (snapshot) => {
             KB.gsync = [];
             snapshot.forEach(d => KB.gsync.push({ id: d.id, ...d.data() }));
@@ -4759,7 +4809,7 @@ KB.watchFaktury = async () => {
     if (fakturyOdber) return;
     if (authReady) await authReady;
     if (fakturyOdber || !db || !auth || !auth.currentUser) return;
-    fakturyOdber = onSnapshot(fakturyCol(), (snapshot) => {
+    fakturyOdber = odberCerstvy("faktury", "vse", fakturyCol(), (snapshot) => {
         KB.faktury = [];
         snapshot.forEach(d => KB.faktury.push({ id: d.id, ...d.data() }));
         // nejnovější nahoře; bez data vystavení dozadu
@@ -5232,7 +5282,7 @@ function sledujUkoly(jenSve) {
     const zdroj = jenSve
         ? query(ukolyCol(), where("prirazeni", "array-contains", auth.currentUser.uid))
         : ukolyCol();
-    ukolyOdber = onSnapshot(zdroj, (snapshot) => {
+    ukolyOdber = odberCerstvy("ukoly", "vse", zdroj, (snapshot) => {
         KB.ukoly = [];
         snapshot.forEach(d => KB.ukoly.push({ id: d.id, ...d.data() }));
         // nejbližší termín nahoře, bez termínu na konec
@@ -5637,7 +5687,8 @@ const NEPRITOMNOST_NEBYLA = { dovolena: "nebyla potvrzena", volno: "nebylo potvr
  * Zamítnutí nepřítomnosti (Michal 3. 11. 2026). Událost v kalendáři zůstane –
  * přeškrtnutá, se štítkem „zamítnuto" a důvodem (`zamitnuto, zamitl,
  * zamitnutoMs, duvod`) – a v přehledech nepřítomností se nepočítá. Záznamy
- * výkazu té absence se smažou (i s částkou), nic jiného. Žadatel dostane
+ * výkazu té absence se smažou (i s částkou) a zmizí i z osobního sešitu
+ * (akce „smazat" skriptu Tabulek), nic jiného. Žadatel dostane
  * oznámení (Quick TO-DO) a push. Smí jen ten, kdo nepřítomnosti potvrzuje
  * (firestore.rules: `zamitnuto` z ne na ano jen smiPotvrdit).
  *
@@ -5693,6 +5744,11 @@ KB.zamitniDovolenou = async (id, duvod) => {
         });
         await davka.commit();
     }
+    /* smazané zápisy i ze sešitu – stejně jako KB.deleteVykaz, jinak řádky té
+       nepřítomnosti v osobním sešitu zůstanou navždy (hodinová kontrola smazané
+       zápisy neřeší; Michal 19. 12. 2026, Iris). Až po zapsání dávky: skript
+       řádek smaže, jen když zápis v databázi opravdu není. */
+    idcka.forEach(zid => KB.posliDoSheets(zid, "smazat"));
 
     // popisek podle žadatele – OSVČ přesčas nemá (Michal 18. 11. 2026)
     const nazev = window.KBUI.nazevAbsence(zakazka, u.uid || "") || "Nepřítomnost";

@@ -2225,6 +2225,8 @@
                 hlidkaAkci(); hlidkaUzaverky(); });
             // připomenutí akcí se přepočítá i s příchodem kalendáře
             window.KB.on("kalendar", hlidkaAkci);
+            // server potvrdil kalendář beze změny dat – událost „kalendar" nepřijde, jen „cerstve"
+            window.KB.on("cerstve", (e) => { if (e && e.detail === "kalendar") hlidkaAkci(); });
             window.KB.on("users", () => { pozadejOData(); renderMujDen(); renderQuick(); });
             window.KB.on("auta", renderAuta);
             window.KB.on("pozn-neprecteno", vypisOdznakPoznamek);
@@ -3732,6 +3734,11 @@
 
     function hlidkaAkci() {
         if (!hlidkaPrislo.quick) return;
+        /* …a až nad kalendářem ZE SERVERU (v381, 19. 12. 2026): nad starou
+           mezipamětí prohlížeče by připomněla akci, kterou mezitím někdo
+           zrušil, a u přesunuté akce by vzkazu vrátila staré datum a smazala
+           odškrtnutí (KB.cerstve – store.js, „data ze serveru"). */
+        if (window.KB.cerstve && !window.KB.cerstve.kalendar) return;
         const uid = window.KB.currentUid && window.KB.currentUid();
         if (!uid) return;
 
