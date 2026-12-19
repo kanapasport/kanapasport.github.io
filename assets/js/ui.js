@@ -564,7 +564,10 @@
             el.style.cssText = "position:fixed;left:50%;bottom:calc(24px + var(--spodek-listy, 0px));" +
                 "transform:translate(-50%,140%);" +
                 "z-index:300;padding:13px 20px;border-radius:12px;color:#fff;font-size:14px;font-weight:700;" +
-                "box-shadow:0 18px 34px -14px rgba(0,0,0,.5);transition:transform .25s ease,opacity .25s ease;" +
+                "box-shadow:0 18px 34px -14px rgba(0,0,0,.5);" +
+                // přijede zdola s jemnou pružinou (pohyb.css); bez něj jako dřív
+                "transition:transform var(--ph-pruzina-velka-cas,.25s) var(--ph-pruzina-velka,ease)," +
+                "opacity var(--ph-stredni,.25s) var(--ph-ven,ease);" +
                 "opacity:0;max-width:min(560px,calc(100vw - 32px));text-align:center;" +
                 "display:flex;align-items:center;justify-content:center;gap:14px;pointer-events:none";
             el._schovej = () => {
@@ -4615,8 +4618,13 @@
                       ? '<div class="quickmriz">' + odlozeneTady.map(q => radek(q, false)).join("") + "</div>"
                       : "")
                 : "");
+        /* Pohyb (19. 12. 2026): splněný vzkaz se přeškrtne a odjede, ostatní se
+           dosunou, nový se rozbalí – podle stálého klíče data-quick-radek. */
         document.querySelectorAll("[data-quick-seznam]").forEach(el => {
-            el.innerHTML = seznamHtml;
+            const prepis = () => { el.innerHTML = seznamHtml; };
+            if (window.KBPOHYB) window.KBPOHYB.seznam(el, prepis, { klic: "data-quick-radek", text: ".quickrad__text",
+                dalsi: ["[data-quick-splnene]", "[data-quick-odlozene]", ".quickpanel__prazdno"] });
+            else prepis();
         });
 
         // odznak s počtem nesplněných na tlačítku v pásu

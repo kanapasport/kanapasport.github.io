@@ -524,7 +524,8 @@
 
         return '<div class="subtaskblok">' +
             '<div class="subtask celkem subtask--' + pctUroven(pct) +
-                (navic ? " celkem--navic" : "") + '" data-celkem-radek="' + id + '">' +
+                (navic ? " celkem--navic" : "") + '" data-celkem-radek="' + id + '"' +
+                ' data-ph-klic="' + id + '|celkem" data-ph-cislo="' + esc(pct) + '">' +
                 '<span class="celkem__popis">' +
                     '<span class="subtask__name">' + esc(CELKEM_TEXT) + mimo + "</span>" +
                     '<span class="subtask__info">' + info + "</span>" +
@@ -572,8 +573,8 @@
 
             return '<div class="subtaskblok">' +
             '<div class="subtask subtask--' + pctUroven(pct) + (pct === 100 && !vyp ? " subtask--done" : "") +
-                (vyp ? " subtask--vyp" : "") + '">' +
-                '<button type="button" class="subtask__check" data-prepni="' + klic + '"' + zamek +
+                (vyp ? " subtask--vyp" : "") + '" data-ph-klic="' + klic + '" data-ph-cislo="' + pct + '">' +
+                '<button type="button" class="subtask__check" data-ph-fajfka data-prepni="' + klic + '"' + zamek +
                     ' title="Přepnout mezi 0 a 100 %">' + CHECK + "</button>" +
                 '<span class="subtask__name">' + esc(t.text) + "</span>" +
                 '<span class="subtask__info">' + kdo + "</span>" +
@@ -585,7 +586,7 @@
                         '<button type="button" class="subtask__krok' + (pct === p ? " je-aktivni" : "") +
                         '" data-pct="' + p + "|" + klic + '"' + zamek + ">" + p + "&nbsp;%</button>").join("") +
                       "</span>"
-                    : '<button type="button" class="subtask__pct" data-krok="' + klic + '"' + zamek +
+                    : '<button type="button" class="subtask__pct" data-ph-roluj data-krok="' + klic + '"' + zamek +
                         ' title="Klikáním po krocích 0 → 25 → 50 → 75 → 95 → 100 %">' + pct + " %</button>" +
                       '<input type="range" class="subtask__slider" min="0" max="100" step="5" value="' + pct + '" ' +
                         'data-tahlo="' + klic + '"' + zamek +
@@ -637,7 +638,7 @@
 
         return '<div class="ukol' + (u.stav === "hotovo" ? " ukol--hotovo" : "") + '" id="ukol-' + esc(u.id) + '"' +
                 ' data-ukol="' + esc(u.id) + '" data-vyber-radek>' +
-            '<div class="ukol__hlava" data-rozbal="' + esc(u.id) + '">' +
+            '<div class="ukol__hlava" data-rozbal="' + esc(u.id) + '" data-ph-klic="u|' + esc(u.id) + '" data-ph-cislo="' + esc(pct) + '">' +
                 vyber.box(u.id, u.nazev || "") +
                 '<div class="grow">' +
                     '<div class="ukol__radek">' +
@@ -674,8 +675,8 @@
                     : "") +
                 /* „Zobrazit výkazy", Upravit, Označit hotové, Smazat a další jsou
                    v nabídce „⋯" na konci hlavičky (i na pravém tlačítku). */
-                '<span class="ukol__prubeh"><i style="width:' + esc(pct) + '%"></i></span>' +
-                '<span class="ukol__pct">' + esc(pct) + " %</span>" +
+                '<span class="ukol__prubeh"><i data-ph-pruh style="width:' + esc(pct) + '%"></i></span>' +
+                '<span class="ukol__pct" data-ph-roluj>' + esc(pct) + " %</span>" +
                 window.KBNabidka.tlacitko("Další akce: " + (u.nazev || "úkol")) +
             "</div>" +
             (otevreny
@@ -782,7 +783,9 @@
             projekty.get(klic).push(u);
         });
 
-        $("vypis").innerHTML = Array.from(projekty.entries())
+        /* Pohyb (19. 12. 2026): překreslení zůstává celé, KBPOHYB.seznam jen porovná
+           řádky před a po (stálý klíč data-ukol, čísla data-ph-klic) a dorovná pohybem. */
+        const vypisHtml = Array.from(projekty.entries())
             .sort((a, b) => a[0].localeCompare(b[0], "cs"))
             .map(([projekt, ukoly]) => {
             const prumer = Math.round(ukoly.reduce((s, u) => s + pctUkolu(u), 0) / ukoly.length);
@@ -792,19 +795,22 @@
                 if (!druhy.has(d)) druhy.set(d, []);
                 druhy.get(d).push(u);
             });
-            return '<div class="skupina-nadpis">' + esc(projekt) +
+            return '<div class="skupina-nadpis" data-ph-provaz="p|' + esc(projekt) + '">' + esc(projekt) +
                 '<span class="tag">' + prumer + " % · " +
                 V.pocet(ukoly.length, ["úkol", "úkoly", "úkolů"]) + "</span></div>" +
                 Array.from(druhy.entries())
                     .sort((a, b) => a[0].localeCompare(b[0], "cs"))
                     .map(([druh, du]) =>
-                        '<div class="skupina-druh">' + esc(druh) +
+                        '<div class="skupina-druh" data-ph-provaz="d|' + esc(projekt) + "|" + esc(druh) + '">' + esc(druh) +
                             ' <span class="muted">(' + du.length + ")</span></div>" +
                         du.map(ukolHtml).join("")).join("");
         }).join("") ||
             '<div class="card center" style="padding:34px;color:var(--muted);font-size:var(--fs-3)">' +
             (pohled === "moje" ? "Žádný úkol pro tebe. Až ti manažer nějaký přiřadí, objeví se tady."
                                : "Žádné úkoly.") + "</div>";
+        const prepis = () => { $("vypis").innerHTML = vypisHtml; };
+        if (window.KBPOHYB) window.KBPOHYB.seznam($("vypis"), prepis, { klic: "data-ukol", text: ".ukol__nazev" });
+        else prepis();
     }
 
     const vsePlneRozbaleno = (seznam) =>
