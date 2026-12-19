@@ -4782,3 +4782,45 @@ main h2[style*="font-size:24px"][style*="font-weight:900"] {
     border-radius: var(--r-lg); padding: 14px 16px;
     font-size: var(--fs-2); line-height: 1.7; color: var(--muted);
 }
+
+/* ================================================================ POHYB
+   Michal 19. 12. 2026 – povaha B (malé věci lehce doskočí, velké klidně),
+   bez cizí knihovny. Časy a křivky jsou ve společném pohyb.css (--ph-…,
+   kopie ze NASTROJE\_spolecne\ui), obsluha v pohyb.js + pohyb-web.js.
+   V klidu se vzhled nemění; vypnuté animace ve Windows = jako dřív. */
+
+/* Přechod mezi stránkami: pás a lišta stojí, zvýraznění položky sjede,
+   obsah se prolne. Jména dává pohyb-web.js těsně před snímkem (pageswap /
+   pagereveal); prohlížeč bez podpory načte stránku jako dřív. */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+}
+::view-transition-group(*) { animation-duration: var(--ph-stredni); animation-timing-function: var(--ph-tam-zpet); }
+::view-transition-old(root) { animation: var(--ph-stredni-pryc) var(--ph-dovnitr) both kb-vt-pryc; }
+::view-transition-new(root) { animation: var(--ph-stredni) var(--ph-ven) 60ms both kb-vt-prichod; }
+@keyframes kb-vt-pryc { to { opacity: 0; } }
+@keyframes kb-vt-prichod { from { opacity: 0; transform: translateY(8px); } }
+/* zvýrazněná položka: text se nedeformuje, jen přejede a prolne */
+::view-transition-old(kb-akt-lista), ::view-transition-new(kb-akt-lista),
+::view-transition-old(kb-akt-podlista), ::view-transition-new(kb-akt-podlista),
+::view-transition-old(kb-akt-pas), ::view-transition-new(kb-akt-pas),
+::view-transition-old(kb-akt-spodek), ::view-transition-new(kb-akt-spodek) {
+    height: 100%; object-fit: none; animation-duration: var(--ph-stredni);
+}
+/* nová stránka pás a lištu ještě staví – starý obrázek stojí do konce přechodu */
+::view-transition-old(kb-pas):only-child, ::view-transition-old(kb-lista):only-child,
+::view-transition-old(kb-spodek):only-child, ::view-transition-old(kb-akt-lista):only-child,
+::view-transition-old(kb-akt-podlista):only-child, ::view-transition-old(kb-akt-pas):only-child,
+::view-transition-old(kb-akt-spodek):only-child { animation: none; }
+
+/* Řádek, který odchází (splněný, smazaný) – obrázek starého řádku s čárou. */
+.ph-duch .ph-cara {
+    position: absolute; height: 2px; margin-top: -1px; background: currentColor;
+    transform-origin: left center; transform: scaleX(0); pointer-events: none;
+}
+
+/* Kostra dlaždice / karty během načítání (lesk dodá .ph-kostra z pohyb.css). */
+.kb-kostra {
+    min-height: 86px; background: #e9ecf0; border-color: transparent; box-shadow: none;
+}
+.kb-kostra--karta { min-height: 220px; }

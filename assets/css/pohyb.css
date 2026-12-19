@@ -1,0 +1,60 @@
+/* Společný pohyb programů a webu (Iris, Onyx, Prizma, PassBook, web 2.0) – povaha B „s jemnou pružinou“.
+   ZDROJ je NASTROJE\_spolecne\ui\pohyb.css – v programech a na webu leží kopie (ui\pohyb.css), tam neupravovat.
+   Stejné hodnoty pro JavaScript: pohyb.js (window.POHYB). Popis a recepty: POHYB.md. */
+:root {
+  /* časy */
+  --ph-stisk: 110ms;      /* stisk tlačítka, zaškrtnutí */
+  --ph-maly: 160ms;       /* barva, průhlednost, malý prvek (odznak, bublina, nabídka) */
+  --ph-stredni: 240ms;    /* karta, dialog, oznámení, přesun řádku */
+  --ph-velky: 360ms;      /* přes velkou část okna: galerie, panel, přelet mapy */
+  --ph-kamera: 700ms;     /* přelet kamery ve 3D */
+  /* odchod = příchod × 0,7 */
+  --ph-maly-pryc: 112ms;
+  --ph-stredni-pryc: 168ms;
+  --ph-velky-pryc: 252ms;
+  --ph-rozestup: 50ms;    /* zpoždění mezi položkami při postupném příchodu */
+  /* křivky */
+  --ph-ven: cubic-bezier(.22, 1, .36, 1);       /* příchod a většina pohybů */
+  --ph-dovnitr: cubic-bezier(.4, 0, 1, 1);      /* odchod */
+  --ph-tam-zpet: cubic-bezier(.65, 0, .35, 1);  /* přesun z místa na místo, kamera */
+  /* pružiny (spočítané POHYB.pruzina – při změně přepočítat: node -e "…" podle POHYB.md) */
+  --ph-pruzina-jemna: linear(0,0.0208,0.0739,0.1478,0.2337,0.3245,0.4153,0.5025,0.5838,0.6577,0.7235,0.7808,0.8301,0.8716,0.906,0.9341,0.9566,0.9742,0.9876,0.9977,1.0049,1.0098,1.0128,1.0145,1.0151,1.015,1.0143,1.0132,1.012,1.0106,1.0092,1.0079,1.0066,1.0055,1.0044,1.0035,1.0028,1.0021,1.0015,1.0011,1);
+  --ph-pruzina-jemna-cas: 412ms;   /* tlačítko po stisku, odznak, zaškrtnutí */
+  --ph-pruzina-velka: linear(0,0.0172,0.0612,0.1229,0.195,0.2722,0.3505,0.427,0.4997,0.5675,0.6295,0.6854,0.7352,0.779,0.8173,0.8502,0.8785,0.9024,0.9225,0.9392,0.9531,0.9644,0.9735,0.9809,0.9867,0.9913,0.9948,0.9974,0.9994,1.0008,1.0018,1.0024,1.0028,1.0029,1.003,1.0029,1.0027,1.0025,1.0023,1.0021,1);
+  --ph-pruzina-velka-cas: 525ms;   /* dialog, karta, oznámení */
+  /* výchozí stavy */
+  --ph-meritko-stisk: .95;
+  --ph-meritko-okno: .96;
+  --ph-posun-okno: 10px;
+  --ph-posun-oznameni: 18px;
+}
+
+/* Vypnuté animace ve Windows → stav se přepne hned, nic se nehýbe. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ph-stisk: 1ms; --ph-maly: 1ms; --ph-stredni: 1ms; --ph-velky: 1ms; --ph-kamera: 1ms;
+    --ph-maly-pryc: 1ms; --ph-stredni-pryc: 1ms; --ph-velky-pryc: 1ms; --ph-rozestup: 0ms;
+    --ph-pruzina-jemna-cas: 1ms; --ph-pruzina-velka-cas: 1ms;
+  }
+  .ph-kostra::after { animation: none; }
+}
+
+/* Lesk „načítá se“ na kostře budoucího obsahu: prvku dej třídu ph-kostra (šedý blok ve tvaru karty nebo řádku). */
+.ph-kostra { position: relative; overflow: hidden; }
+.ph-kostra::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent);
+  animation: ph-lesk 1.1s linear infinite;
+}
+@keyframes ph-lesk { to { transform: translateX(100%); } }
+
+/* Postupný příchod položek: rodiči ph-po-rade, dětem pořadí --i (0, 1, 2…); jen první obrazovka. */
+.ph-po-rade > * {
+  animation: ph-prichod var(--ph-velky) var(--ph-ven) both;
+  animation-delay: calc(min(var(--i, 0), 6) * var(--ph-rozestup));
+}
+@keyframes ph-prichod { from { opacity: 0; transform: translateY(4px); } }
+
+/* Jedno upozornění obrysem („další položka“, „tady je to, co hledáš“). */
+@keyframes ph-puls { 0% { box-shadow: 0 0 0 0 var(--ph-puls-barva, rgba(217, 119, 87, .55)); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.ph-puls { animation: ph-puls 600ms var(--ph-ven) 1; }
